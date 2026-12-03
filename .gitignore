@@ -1,0 +1,16 @@
+# Environment & secrets
+.env
+.env.*
+*.env
+
+# Employer / project-specific references
+*vista360*
+*vista-360*
+*dataneurus*
+
+# Python & Jupyter
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
