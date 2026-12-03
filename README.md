@@ -52,8 +52,9 @@ You can mix and match all three in a single API call against the same `input`.
 
 I tested **Logistic Regression**, **Random Forest**, and **XGBoost** (all using TF-IDF) against **Gemini Decision 1** on the **5-class BBC News dataset** (`2,225` articles: `business`, `entertainment`, `politics`, `sport`, `tech`):
 
-- **Classical ML (Logistic Regression, Random Forest, XGBoost):** Trained on `1,780` articles. All three hit **98.0% accuracy**, with Logistic Regression finishing in just **1.04 seconds** and **$0** API cost.
-- **Gemini Decision 1 (Zero-Shot):** Used **0 training examples** and hit **94.0% accuracy** (`29.90s`, `29,505` tokens for 50 test articles).
+- **Classical ML (Logistic Regression, Random Forest, XGBoost):** Trained on `1,780` articles. All three hit **98.0% accuracy**, with Logistic Regression finishing in **0.76 seconds** and **$0** API cost.
+- **Gemini Decision 1 (Zero-Shot):** Used **0 training examples** and hit **94.0% accuracy** (`29.13s`, `29,505` tokens for 50 test articles).
+- **Hybrid (Logistic Regression + Decision 1):** Kept 80% of confident articles on Logistic Regression and sent only the 10 low-confidence articles (`< 60%`) to Decision 1 — hitting **98.0% accuracy** in **9.73s** while cutting token usage by **80.6%** (`5,737` tokens).
 
 **Takeaway:**
 - Have **1,000+ labeled rows** and fixed categories? Use **Logistic Regression** or **XGBoost** (fast, cheap, 98% accurate).
