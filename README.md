@@ -1,265 +1,59 @@
-# gemini-decision-1: Start Here
+# Decision Systems (`gemini-decision-1` + `decision_kit`)
 
-> **Read time:** 8 minutes. Each section stands alone, so skip around.
+> **Big Picture:** `gemini-decision-1` skips free-form text generation (`0` output tokens) and returns **calibrated probabilities** (`0.01–0.99`) for `noul` (yes/no), `choice` (pick one), and `score` (rubric) questions in one call—eliminating JSON parsing bugs and enabling confidence-gated automation.
 
-```
-┌─ The whole idea in 4 lines ───────────────────────────────────────┐
-│  You send ONE input (text, PDF, image, audio, video)              │
-│  plus a BATCH of questions.                                       │
-│  You get back a PROBABILITY for every answer. No text, no JSON.   │
-│  You decide in Python what to do with those probabilities.        │
-└───────────────────────────────────────────────────────────────────┘
+![Gemini Decision 1 Overview](images/slide_1_overview.png)
+
+---
+
+## Architecture Flow
+
+```text
+[ 📄 Input (Text / Image / PDF) ]
+               │
+               ▼
+┌──────────────────────────────────────────┐
+│  🧠 decision_kit (POST /v1beta/decisions)│
+│  • noul (Yes/No)  • choice  • score      │
+└──────────────┬───────────────────────────┘
+               │ Calibrated Confidence (0.0 – 1.0)
+      ┌────────┴────────┐
+  >= 85%             < 85%
+      │                 │
+      ▼                 ▼
+[ ✅ Auto-Route ]  [ 👤 Human Review ]
 ```
 
 ---
 
-## Map of this folder
+## Use Cases (`Use case 1–7` — Powered by `decision_kit`)
 
-```
-decision-system/
-│
-├── README.md                <- you are here: what it is, how to call it
-├── ORCHESTRATION.md         <- how to chain many decisions into one flow
-├── USE-CASES.md             <- every notebook as a flowchart + 15 more ideas
-├── requirements.txt
-│
-├── decision_kit/            <- the Python library every notebook uses
-│   ├── questions.py         yes_no / pick_one / rate
-│   ├── client.py            DecisionClient (calls the API, retries)
-│   ├── answers.py           reads the reply  <- ONLY file that knows the raw JSON
-│   ├── gates.py             when to trust an answer
-│   ├── flow.py              DecisionFlow: steps, routes, outcomes
-│   ├── hybrid.py            teacher -> student cascade
-│   └── audit.py             JSONL record of every decision
-│
-└── Use case 1..7 - *.ipynb  <- runnable projects
-```
+| # | Notebook | Problem Solved |
+| :---: | :--- | :--- |
+| **1** | [`Use case 1 - Support Ticket Orchestrator.ipynb`](Use%20case%201%20-%20Support%20Ticket%20Orchestrator.ipynb) | Screen spam/language, route tickets, escalate outages |
+| **2** | [`Use case 2 - Community Content Moderation.ipynb`](Use%20case%202%20-%20Community%20Content%20Moderation.ipynb) | Safety checks (`noul`) + severity (`score`) with confidence gate |
+| **3** | [`Use case 3 - Research Paper Screening.ipynb`](Use%20case%203%20-%20Research%20Paper%20Screening.ipynb) | Inclusion criteria + relevance rubric for literature review |
+| **4** | [`Use case 4 - AI Assistant Router and Answer Judge.ipynb`](Use%20case%204%20-%20AI%20Assistant%20Router%20and%20Answer%20Judge.ipynb) | Intent routing (`choice`) + faithfulness/completeness judge |
+| **5** | [`Use case 5 - Expense Receipt Approval.ipynb`](Use%20case%205%20-%20Expense%20Receipt%20Approval.ipynb) | Receipt image/text policy checks + auto-approval gate |
+| **6** | [`Use case 6 - Product Review Insight Mining.ipynb`](Use%20case%206%20-%20Product%20Review%20Insight%20Mining.ipynb) | Batch sentiment, topic, churn & bug signal extraction |
+| **7** | [`Use case 7 - Self-Training Classifier.ipynb`](Use%20case%207%20-%20Self-Training%20Classifier.ipynb) | Zero-shot pseudo-labels → train Classical ML → Hybrid router |
 
 ---
 
-## 1. Chat model vs decision model
+## Benchmarks & Labs (`Lab - *`)
 
-```
- CHAT MODEL                                DECISION MODEL (gemini-decision-1)
- ──────────                                ──────────────────────────────────
- prompt: "classify this, reply in JSON"    input + questions
-        │                                         │
-        ▼                                         ▼
- writes text token by token                returns probabilities, 0 output tokens
-        │                                         │
-        ▼                                         ▼
- parse JSON  (can break)                   already structured
-        │                                         │
-        ▼                                         ▼
- "confidence: 9/10"  (self-reported,       0.01 .. 0.99  (calibrated: 0.80 means
-  not reliable)                             right about 80% of the time)
-```
+![Classical ML vs Gemini Decision 1](images/slide_4_benchmark.png)
 
-**Why calibration matters:** you can set a line like "act alone above 0.85, ask a person below" and trust it.
+- [`Lab - tutorial.ipynb`](Lab%20-%20tutorial.ipynb) — `v1beta` SDK/REST basics (`noul`, `choice`, `score`, batching).
+- [`Lab - support_triage_engine.ipynb`](Lab%20-%20support_triage_engine.ipynb) — Standalone confidence-gated triage prototype.
+- [`Lab - rf_vs_decision1.ipynb`](Lab%20-%20rf_vs_decision1.ipynb) — Small-data Random Forest vs. zero-shot Decision 1.
+- [`Lab - benchmark_xgb_rf_lr_vs_decision1.ipynb`](Lab%20-%20benchmark_xgb_rf_lr_vs_decision1.ipynb) — 5-class BBC News (`2,225` articles): **98.0% Hybrid accuracy** with **80.6% fewer tokens**.
 
 ---
 
-## 2. The three question types
+## Setup
 
+```env
+GEMINI_API_KEY=your_api_key_here
 ```
-┌────────────┬──────────┬───────────────────────────┬─────────────────────────────┐
-│ kit helper │ API type │ use it for                │ you get                     │
-├────────────┼──────────┼───────────────────────────┼─────────────────────────────┤
-│ yes_no     │ noul     │ a rule: true or false?    │ P(yes)                      │
-│ pick_one   │ choice   │ the best of N options     │ top option + P of each      │
-│ rate       │ score    │ a level on your scale     │ expected level (e.g. 2.4/3) │
-└────────────┴──────────┴───────────────────────────┴─────────────────────────────┘
-```
-
-```
- yes_no("the customer asks for a refund")
-        ──►  P(yes) = 0.93
-
- pick_one({"billing": "...", "technical": "...", "other": "..."})
-        ──►  billing 0.81 | technical 0.15 | other 0.04
-
- rate(["calm", "annoyed", "upset", "furious"])
-        ──►  2.3  (between upset and furious, leaning upset)
-```
-
-Mix all three in one call. They are all answered about the **same input**.
-
----
-
-## 3. Your first call (5 lines)
-
-```python
-from decision_kit import DecisionClient, yes_no, pick_one, rate
-
-client = DecisionClient()          # reads GEMINI_API_KEY from env or .env
-
-d = client.ask("I was charged twice, please refund me!", {
-    "team":   pick_one({"billing": "charges, refunds, invoices",
-                        "technical": "errors, bugs, login problems"}),
-    "urgent": yes_no("the customer cannot use the product right now"),
-    "mood":   rate(["calm", "annoyed", "upset", "furious"]),
-})
-
-d["team"].value, d["team"].confidence     # ("billing", 0.97)
-d["urgent"].probability                   # 0.08
-d["mood"].value                           # 1.6
-```
-
-### What every answer object gives you
-
-```
- YesNoAnswer           ChoiceAnswer              ScoreAnswer
- ───────────           ────────────              ───────────
- .value  True/False    .value      "billing"     .value  2.4
- .probability 0.93     .confidence 0.97          .level  2
- .confidence  0.93     .probabilities {...}      .top    3
-                       .runner_up  "technical"   .share  0.8  (value / top)
-                       .margin     0.94          .probabilities {...}
-```
-
-`.margin` = gap between first and second choice. A small margin means the model is torn between two options.
-
-### The same call without the kit (raw HTTP)
-
-```python
-import httpx
-
-reply = httpx.post(
-    "https://generativelanguage.googleapis.com/v1beta/decisions",
-    headers={"x-goog-api-key": api_key},
-    json={
-        "model": "gemini-decision-1",
-        "input": "I was charged twice, please refund me!",
-        "questions": {
-            "team":   {"type": "choice", "criteria": {"billing": "...", "technical": "..."}},
-            "urgent": {"type": "noul",   "criteria": "the customer cannot use the product right now"},
-            "mood":   {"type": "score",  "criteria": ["calm", "annoyed", "upset", "furious"]},
-        },
-    },
-    timeout=60.0,
-)
-```
-
----
-
-## 4. Trusting the answer: confidence lines
-
-```
-                   answer
-                     │
-           confidence >= line ?
-           ┌─────────┴─────────┐
-          yes                  no
-           │                   │
-           ▼                   ▼
-     act automatically     a person decides
-```
-
-### One line does not fit all
-
-```
- cost of a WRONG answer        kind of line            typical value
- ──────────────────────        ────────────            ─────────────
- someone could get hurt   ──►  ALARM on P(yes)    ──►  0.30  (fire early)
- money or trust lost      ──►  confidence         ──►  0.90
- minor annoyance          ──►  confidence         ──►  0.85
- analytics tag only       ──►  confidence         ──►  0.60
-```
-
-```python
-from decision_kit import is_sure, all_sure, alarm, sure_yes, sure_no
-
-is_sure(d["team"])                      # confidence >= 0.85
-all_sure([d["team"], d["urgent"]])      # weakest-link rule
-alarm(d["urgent"], 0.30)                # P(yes) >= 0.30
-sure_no(d["urgent"])                    # P(no) >= 0.85
-```
-
-**Weakest-link rule:** if an action depends on three answers, the least confident one decides whether a person checks it.
-
----
-
-## 5. Writing good criteria (this is the main skill)
-
-```
-┌───────────────────────────────────┬────────────────────────────────────────┐
-│ weak                              │ strong                                 │
-├───────────────────────────────────┼────────────────────────────────────────┤
-│ yes_no("urgent?")                 │ yes_no("the customer cannot use the    │
-│                                   │ product at all right now")             │
-├───────────────────────────────────┼────────────────────────────────────────┤
-│ pick_one({"bug": "bug",           │ pick_one({"technical": "errors, crashes│
-│   "issue": "issue"})              │ , login failures", "billing": "charges,│
-│   (overlap!)                      │ refunds", "other": "none of the above"})│
-├───────────────────────────────────┼────────────────────────────────────────┤
-│ rate(["bad", "ok", "good"])       │ rate(["serious flaws", "some weak      │
-│                                   │ points", "sound", "strong in every     │
-│                                   │ way"])                                 │
-└───────────────────────────────────┴────────────────────────────────────────┘
-```
-
-**Checklist**
-
-```
- [ ] statements, not questions          "the post threatens someone"
- [ ] concrete words a stranger could apply
- [ ] options do not overlap
- [ ] pick_one has an "other" option when inputs can fit none
- [ ] scale levels describe observable differences
- [ ] numbers? ask for BANDS:  under_25 | 25_to_100 | 100_to_500 | over_500
- [ ] maths? do it in Python first, then send the result as words
-```
-
----
-
-## 6. The patterns (details in ORCHESTRATION.md)
-
-```
- 1. GATE        one call ──► sure? act : person
- 2. CHAIN       screen ──► classify ──► escalate       (stop early when possible)
- 3. RULES+MODEL model reads the input, Python applies policy
- 4. DYNAMIC     step 2 questions are built from step 1 answers
- 5. JUDGE       another model writes, decision model grades
- 6. CASCADE     cheap local model first, API only for hard cases
- 7. TEACHER     API labels data, a local model learns from it
-```
-
----
-
-## 7. When NOT to use it
-
-```
- need generated text (summaries, replies)    ──►  use a chat model
- exact number extraction (invoice total)     ──►  use an extraction model / OCR
-                                                  (or bands, see Use case 5)
- millions of easy items, labels available    ──►  train a local model,
-                                                  escalate the hard ones (Use case 7)
- a decision with legal effect on a person    ──►  model advises, a person decides
-```
-
----
-
-## 8. Setup
-
-```bash
-pip install -r requirements.txt
-echo GEMINI_API_KEY=your-key > .env
-jupyter lab
-```
-
-Open any `Use case N - ....ipynb` and run top to bottom.
-
----
-
-## 9. Assumptions to check on first run
-
-The API is `v1beta`. The request shape comes from the project notes (`context.md`). Two things could not be confirmed online from this machine:
-
-```
- what                          where to fix if it differs
- ────                          ──────────────────────────
- reply field names             decision_kit/answers.py   (KEYS tuples at the top)
- file input shape              decision_kit/client.py    (file_input)
-```
-
-If a reply has an unexpected shape, the kit raises `AnswerFormatError` and shows the keys it found. It never fills in a default answer.
+Install dependencies: `pip install -r requirements.txt`, then run any notebook top-to-bottom.
