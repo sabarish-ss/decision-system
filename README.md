@@ -1,80 +1,265 @@
-# Decision Systems with Gemini Decision 1
+# gemini-decision-1: Start Here
 
-Practical notebooks and benchmarks for **`gemini-decision-1`**, Google's model built for structured decisions instead of free-form text generation.
+> **Read time:** 8 minutes. Each section stands alone, so skip around.
 
----
-
-## 1. What is Gemini Decision 1?
-
-![What is Gemini Decision 1](images/slide_1_overview.png)
-
-Normal chat LLMs generate text token by token. If you ask them to classify something or output a confidence score, you have to prompt for JSON, parse it, and hope the numbers make sense.
-
-**Gemini Decision 1 skips text generation completely (`0` output tokens).** You pass one input (text, PDF, image, audio, or video) along with a batch of structured questions, and the `/v1beta/decisions` endpoint returns clean, calibrated probabilities for every question at once.
-
-Official Google docs:
-- [Gemini Decisions API Overview](https://aistudio.google.com/api-reference/decisions)
-- [Create Decision Endpoint (`POST /v1beta/decisions`)](https://aistudio.google.com/api-reference/decisions/create-decision)
+```
+┌─ The whole idea in 4 lines ───────────────────────────────────────┐
+│  You send ONE input (text, PDF, image, audio, video)              │
+│  plus a BATCH of questions.                                       │
+│  You get back a PROBABILITY for every answer. No text, no JSON.   │
+│  You decide in Python what to do with those probabilities.        │
+└───────────────────────────────────────────────────────────────────┘
+```
 
 ---
 
-## 2. How the API Works (3 Question Types)
+## Map of this folder
 
-![The 3 Ways You Ask Questions](images/slide_2_question_types.png)
-
-Every task maps to one of three question types:
-
-1. **`noul` (Yes or No):** Checks a binary rule and returns `P(True)` from `0.01` to `0.99`.
-2. **`choice` (Pick One):** Picks the best option from your `criteria` dict and returns the probability of every option.
-3. **`score` (Rate on a Scale):** Evaluates an ordered list of rubric levels (`0` to `N`) and returns a weighted expected score.
-
-You can mix and match all three in a single API call against the same `input`.
-
----
-
-## 3. Why Data Scientists & AI Engineers Use It
-
-![Safe Automation With Confidence Gates](images/slide_3_confidence_gate.png)
-
-### For AI Engineers
-- **Zero parsing bugs:** No broken JSON or regex cleanup because the API outputs `0` text tokens.
-- **Built-in safety gate:** Every answer includes a calibrated `confidence` score (`0.0` to `1.0`). In `support_triage_engine.ipynb`, anything `>= 85%` auto-routes while anything `< 85%` goes straight to a human.
-
-### For Data Scientists
-- **No training data needed on Day 1:** Write plain English descriptions in `criteria` and ship an accurate classifier immediately.
-- **Easy baseline:** Benchmark your zero-shot results before spending weeks labeling data for custom models.
+```
+decision-system/
+│
+├── README.md                <- you are here: what it is, how to call it
+├── ORCHESTRATION.md         <- how to chain many decisions into one flow
+├── USE-CASES.md             <- every notebook as a flowchart + 15 more ideas
+├── requirements.txt
+│
+├── decision_kit/            <- the Python library every notebook uses
+│   ├── questions.py         yes_no / pick_one / rate
+│   ├── client.py            DecisionClient (calls the API, retries)
+│   ├── answers.py           reads the reply  <- ONLY file that knows the raw JSON
+│   ├── gates.py             when to trust an answer
+│   ├── flow.py              DecisionFlow: steps, routes, outcomes
+│   ├── hybrid.py            teacher -> student cascade
+│   └── audit.py             JSONL record of every decision
+│
+└── Use case 1..7 - *.ipynb  <- runnable projects
+```
 
 ---
 
-## 4. Real Benchmark: Classical ML vs Decision 1
+## 1. Chat model vs decision model
 
-![Classical ML vs Gemini Decision 1](images/slide_4_benchmark.png)
+```
+ CHAT MODEL                                DECISION MODEL (gemini-decision-1)
+ ──────────                                ──────────────────────────────────
+ prompt: "classify this, reply in JSON"    input + questions
+        │                                         │
+        ▼                                         ▼
+ writes text token by token                returns probabilities, 0 output tokens
+        │                                         │
+        ▼                                         ▼
+ parse JSON  (can break)                   already structured
+        │                                         │
+        ▼                                         ▼
+ "confidence: 9/10"  (self-reported,       0.01 .. 0.99  (calibrated: 0.80 means
+  not reliable)                             right about 80% of the time)
+```
 
-I tested **Logistic Regression**, **Random Forest**, and **XGBoost** (all using TF-IDF) against **Gemini Decision 1** on the **5-class BBC News dataset** (`2,225` articles: `business`, `entertainment`, `politics`, `sport`, `tech`):
-
-- **Classical ML (Logistic Regression, Random Forest, XGBoost):** Trained on `1,780` articles. All three hit **98.0% accuracy**, with Logistic Regression finishing in **0.76 seconds** and **$0** API cost.
-- **Gemini Decision 1 (Zero-Shot):** Used **0 training examples** and hit **94.0% accuracy** (`29.13s`, `29,505` tokens for 50 test articles).
-- **Hybrid (Logistic Regression + Decision 1):** Kept 80% of confident articles on Logistic Regression and sent only the 10 low-confidence articles (`< 60%`) to Decision 1 — hitting **98.0% accuracy** in **9.73s** while cutting token usage by **80.6%** (`5,737` tokens).
-
-**Takeaway:**
-- Have **1,000+ labeled rows** and fixed categories? Use **Logistic Regression** or **XGBoost** (fast, cheap, 98% accurate).
-- Starting from **zero labels** or changing categories every week? Start with **Gemini Decision 1**, then combine both by letting Classical ML handle confident cases and Decision 1 handle tricky edge cases.
-
----
-
-## 5. Notebooks in This Repo
-
-- [`tutorial.ipynb`](tutorial.ipynb) — Step-by-step basics: SDK/REST setup, `noul`, `choice`, `score`, and batching.
-- [`support_triage_engine.ipynb`](support_triage_engine.ipynb) — Confidence-gated ticket router (`AUTO-ROUTE` vs `HUMAN REVIEW`).
-- [`rf_vs_decision1.ipynb`](rf_vs_decision1.ipynb) — Quick comparison of Random Forest vs Decision 1 on support tickets.
-- [`benchmark_xgb_rf_lr_vs_decision1.ipynb`](benchmark_xgb_rf_lr_vs_decision1.ipynb) — Full 5-class BBC News benchmark across LR, RF, XGBoost, and Decision 1.
+**Why calibration matters:** you can set a line like "act alone above 0.85, ask a person below" and trust it.
 
 ---
 
-## Setup
+## 2. The three question types
 
-1. Create a `.env` file in this folder:
-   ```env
-   GEMINI_API_KEY=your_api_key_here
-   ```
-2. Open any notebook and run the cells from top to bottom (each notebook installs its required packages in Step 1).
+```
+┌────────────┬──────────┬───────────────────────────┬─────────────────────────────┐
+│ kit helper │ API type │ use it for                │ you get                     │
+├────────────┼──────────┼───────────────────────────┼─────────────────────────────┤
+│ yes_no     │ noul     │ a rule: true or false?    │ P(yes)                      │
+│ pick_one   │ choice   │ the best of N options     │ top option + P of each      │
+│ rate       │ score    │ a level on your scale     │ expected level (e.g. 2.4/3) │
+└────────────┴──────────┴───────────────────────────┴─────────────────────────────┘
+```
+
+```
+ yes_no("the customer asks for a refund")
+        ──►  P(yes) = 0.93
+
+ pick_one({"billing": "...", "technical": "...", "other": "..."})
+        ──►  billing 0.81 | technical 0.15 | other 0.04
+
+ rate(["calm", "annoyed", "upset", "furious"])
+        ──►  2.3  (between upset and furious, leaning upset)
+```
+
+Mix all three in one call. They are all answered about the **same input**.
+
+---
+
+## 3. Your first call (5 lines)
+
+```python
+from decision_kit import DecisionClient, yes_no, pick_one, rate
+
+client = DecisionClient()          # reads GEMINI_API_KEY from env or .env
+
+d = client.ask("I was charged twice, please refund me!", {
+    "team":   pick_one({"billing": "charges, refunds, invoices",
+                        "technical": "errors, bugs, login problems"}),
+    "urgent": yes_no("the customer cannot use the product right now"),
+    "mood":   rate(["calm", "annoyed", "upset", "furious"]),
+})
+
+d["team"].value, d["team"].confidence     # ("billing", 0.97)
+d["urgent"].probability                   # 0.08
+d["mood"].value                           # 1.6
+```
+
+### What every answer object gives you
+
+```
+ YesNoAnswer           ChoiceAnswer              ScoreAnswer
+ ───────────           ────────────              ───────────
+ .value  True/False    .value      "billing"     .value  2.4
+ .probability 0.93     .confidence 0.97          .level  2
+ .confidence  0.93     .probabilities {...}      .top    3
+                       .runner_up  "technical"   .share  0.8  (value / top)
+                       .margin     0.94          .probabilities {...}
+```
+
+`.margin` = gap between first and second choice. A small margin means the model is torn between two options.
+
+### The same call without the kit (raw HTTP)
+
+```python
+import httpx
+
+reply = httpx.post(
+    "https://generativelanguage.googleapis.com/v1beta/decisions",
+    headers={"x-goog-api-key": api_key},
+    json={
+        "model": "gemini-decision-1",
+        "input": "I was charged twice, please refund me!",
+        "questions": {
+            "team":   {"type": "choice", "criteria": {"billing": "...", "technical": "..."}},
+            "urgent": {"type": "noul",   "criteria": "the customer cannot use the product right now"},
+            "mood":   {"type": "score",  "criteria": ["calm", "annoyed", "upset", "furious"]},
+        },
+    },
+    timeout=60.0,
+)
+```
+
+---
+
+## 4. Trusting the answer: confidence lines
+
+```
+                   answer
+                     │
+           confidence >= line ?
+           ┌─────────┴─────────┐
+          yes                  no
+           │                   │
+           ▼                   ▼
+     act automatically     a person decides
+```
+
+### One line does not fit all
+
+```
+ cost of a WRONG answer        kind of line            typical value
+ ──────────────────────        ────────────            ─────────────
+ someone could get hurt   ──►  ALARM on P(yes)    ──►  0.30  (fire early)
+ money or trust lost      ──►  confidence         ──►  0.90
+ minor annoyance          ──►  confidence         ──►  0.85
+ analytics tag only       ──►  confidence         ──►  0.60
+```
+
+```python
+from decision_kit import is_sure, all_sure, alarm, sure_yes, sure_no
+
+is_sure(d["team"])                      # confidence >= 0.85
+all_sure([d["team"], d["urgent"]])      # weakest-link rule
+alarm(d["urgent"], 0.30)                # P(yes) >= 0.30
+sure_no(d["urgent"])                    # P(no) >= 0.85
+```
+
+**Weakest-link rule:** if an action depends on three answers, the least confident one decides whether a person checks it.
+
+---
+
+## 5. Writing good criteria (this is the main skill)
+
+```
+┌───────────────────────────────────┬────────────────────────────────────────┐
+│ weak                              │ strong                                 │
+├───────────────────────────────────┼────────────────────────────────────────┤
+│ yes_no("urgent?")                 │ yes_no("the customer cannot use the    │
+│                                   │ product at all right now")             │
+├───────────────────────────────────┼────────────────────────────────────────┤
+│ pick_one({"bug": "bug",           │ pick_one({"technical": "errors, crashes│
+│   "issue": "issue"})              │ , login failures", "billing": "charges,│
+│   (overlap!)                      │ refunds", "other": "none of the above"})│
+├───────────────────────────────────┼────────────────────────────────────────┤
+│ rate(["bad", "ok", "good"])       │ rate(["serious flaws", "some weak      │
+│                                   │ points", "sound", "strong in every     │
+│                                   │ way"])                                 │
+└───────────────────────────────────┴────────────────────────────────────────┘
+```
+
+**Checklist**
+
+```
+ [ ] statements, not questions          "the post threatens someone"
+ [ ] concrete words a stranger could apply
+ [ ] options do not overlap
+ [ ] pick_one has an "other" option when inputs can fit none
+ [ ] scale levels describe observable differences
+ [ ] numbers? ask for BANDS:  under_25 | 25_to_100 | 100_to_500 | over_500
+ [ ] maths? do it in Python first, then send the result as words
+```
+
+---
+
+## 6. The patterns (details in ORCHESTRATION.md)
+
+```
+ 1. GATE        one call ──► sure? act : person
+ 2. CHAIN       screen ──► classify ──► escalate       (stop early when possible)
+ 3. RULES+MODEL model reads the input, Python applies policy
+ 4. DYNAMIC     step 2 questions are built from step 1 answers
+ 5. JUDGE       another model writes, decision model grades
+ 6. CASCADE     cheap local model first, API only for hard cases
+ 7. TEACHER     API labels data, a local model learns from it
+```
+
+---
+
+## 7. When NOT to use it
+
+```
+ need generated text (summaries, replies)    ──►  use a chat model
+ exact number extraction (invoice total)     ──►  use an extraction model / OCR
+                                                  (or bands, see Use case 5)
+ millions of easy items, labels available    ──►  train a local model,
+                                                  escalate the hard ones (Use case 7)
+ a decision with legal effect on a person    ──►  model advises, a person decides
+```
+
+---
+
+## 8. Setup
+
+```bash
+pip install -r requirements.txt
+echo GEMINI_API_KEY=your-key > .env
+jupyter lab
+```
+
+Open any `Use case N - ....ipynb` and run top to bottom.
+
+---
+
+## 9. Assumptions to check on first run
+
+The API is `v1beta`. The request shape comes from the project notes (`context.md`). Two things could not be confirmed online from this machine:
+
+```
+ what                          where to fix if it differs
+ ────                          ──────────────────────────
+ reply field names             decision_kit/answers.py   (KEYS tuples at the top)
+ file input shape              decision_kit/client.py    (file_input)
+```
+
+If a reply has an unexpected shape, the kit raises `AnswerFormatError` and shows the keys it found. It never fills in a default answer.
