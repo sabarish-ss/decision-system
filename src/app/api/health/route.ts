@@ -14,17 +14,25 @@ export async function GET() {
       signal: AbortSignal.timeout(3500),
     });
     upstreamStatus = res.status;
-    // Any HTTP response from Google's API edge confirms reachability.
-    reachable = true;
+    // Treat 404/5xx as degraded rather than falsely reporting "active".
+    reachable = res.status !== 404 && res.status < 500;
+    if (!reachable) {
+      error = `Upstream endpoint returned HTTP ${res.status} on HEAD probe.`;
+    }
   } catch (err) {
     reachable = false;
     error = err instanceof Error ? err.message : "Reachability probe failed.";
   }
 
   const pingMs = Math.max(1, Math.round(performance.now() - started));
+  const status = reachable
+    ? "active"
+    : upstreamStatus !== null
+      ? "degraded"
+      : "unreachable";
 
   return NextResponse.json({
-    status: reachable ? "active" : "unreachable",
+    status,
     model: GEMINI_DECISION_MODEL,
     endpoint: GEMINI_DECISIONS_ENDPOINT,
     reachable,

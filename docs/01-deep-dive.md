@@ -78,10 +78,10 @@ response = httpx.post(
 
 | File | Purpose | Key Outcome |
 | :--- | :--- | :--- |
-| [`tutorial.ipynb`](tutorial.ipynb) | Step-by-step API & SDK basics | Covers `v1beta` setup, `noul`, `choice`, `score`, and batching multiple questions in one call. |
-| [`support_triage_engine.ipynb`](support_triage_engine.ipynb) | Confidence-gated ticket router | Routes tickets with `>= 85%` confidence to `AUTO-ROUTE` and `< 85%` to `HUMAN REVIEW`. |
-| [`rf_vs_decision1.ipynb`](rf_vs_decision1.ipynb) | Small-data vs. zero-shot test | Compares **Random Forest (TF-IDF)** against zero-shot **Decision 1** on support tickets. |
-| [`benchmark_xgb_rf_lr_vs_decision1.ipynb`](benchmark_xgb_rf_lr_vs_decision1.ipynb) | Full 5-class BBC News benchmark | Compares **LR**, **RF**, **XGBoost**, **Decision 1**, and **Hybrid (LR + Decision 1)** on `2,225` articles. |
+| [`tutorial.ipynb`](../notebooks/labs/01-tutorial.ipynb) | Step-by-step API & SDK basics | Covers `v1beta` setup, `noul`, `choice`, `score`, and batching multiple questions in one call. |
+| [`support_triage_engine.ipynb`](../notebooks/labs/02-support-triage-engine.ipynb) | Confidence-gated ticket router | Routes tickets with `>= 85%` confidence to `AUTO-ROUTE` and `< 85%` to `HUMAN REVIEW`. |
+| [`rf_vs_decision1.ipynb`](../notebooks/labs/03-rf-vs-decision1.ipynb) | Small-data vs. zero-shot test | Compares **Random Forest (TF-IDF)** against zero-shot **Decision 1** on support tickets. |
+| [`benchmark_xgb_rf_lr_vs_decision1.ipynb`](../notebooks/labs/04-benchmark-xgb-rf-lr-vs-decision1.ipynb) | Full 5-class BBC News benchmark | Compares **LR**, **RF**, **XGBoost**, **Decision 1**, and **Hybrid (LR + Decision 1)** on `2,225` articles. |
 
 ### Key Benchmark Findings (`2,225` BBC News Articles, 5 Classes)
 - **Classical ML (Logistic Regression, Random Forest, XGBoost with TF-IDF):** Trained on `1,780` articles. All three hit **98.0% accuracy**; Logistic Regression finished in **0.76s** at **$0** API cost.
