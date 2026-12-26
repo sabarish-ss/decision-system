@@ -1,6 +1,6 @@
 # gemini-decision-1: Start Here
 
-> **Live App:** [decision-systems-mauve.vercel.app](https://decision-systems-mauve.vercel.app) — Interactive Next.js workbench calling `POST /v1beta/decisions` (`gemini-decision-1`, `0` output tokens).
+> **Live App:** [decision-systems-ss.vercel.app](https://decision-systems-ss.vercel.app) — Interactive Next.js workbench calling `POST /v1beta/decisions` (`gemini-decision-1`, `0` output tokens).
 > **Read time:** 8 minutes. Each section stands alone, so skip around.
 
 ```
