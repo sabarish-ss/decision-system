@@ -11,7 +11,7 @@
 
 **Penny:**
 Okay, everyone sit down. Put the laptops away for ten seconds.
-Sabarish asked us one simple thing: when an AI Architect or hiring manager clicks on `decision-systems-sabarish-ss-projects.vercel.app`, they should be *impressed* and want to hire him.
+Sabarish asked us one simple thing: when an AI Architect or hiring manager clicks on `decision-systems-ss.vercel.app`, they should be *impressed* and want to hire him.
 I just opened the current page. Honestly? It looks better now that he killed the sparkle icon and the rainbow pills, sure—but it still feels like a quiet room where nobody is telling me what to click first.
 
 **Sheldon Cooper:**
@@ -177,7 +177,7 @@ Let us inspect the backend with surgical skepticism. First: `POST /api/decide`. 
 Everything:
 1. Missing API key → must return `HTTP 401` with `{ code: "MISSING_API_KEY" }`, never a mock response.
 2. Empty input or >16,000 characters → must return `HTTP 400`.
-3. Invalid question schema → remember the exact real bug in `logs/support_tickets.jsonl`:
+3. Invalid question schema → remember the exact real bug in `logs/01-support-tickets.jsonl`:
    `HTTP 400: The value is invalid for 'questions.has_request.criteria'. Expected an object, got string.`
    Our `buildApiQuestions()` strictly wraps `noul` rules as `{ true_description, false_description }`.
 4. Upstream Google timeout → `AbortSignal.timeout(45_000)`.
@@ -340,7 +340,7 @@ Three ways:
 *Question 5: What would you build next at scale?*
 
 **Jackie Chan:**
-Offline calibration monitoring (Brier score & reliability curves on the JSONL audit log), shadow-mode A/B testing between classical ML and `gemini-decision-1`, and automatic retraining of the fast-path Logistic Regression model using high-confidence `gemini-decision-1` labels (already prototyped in `Use case 7 - Self-Training Classifier.ipynb`).
+Offline calibration monitoring (Brier score & reliability curves on the JSONL audit log), shadow-mode A/B testing between classical ML and `gemini-decision-1`, and automatic retraining of the fast-path Logistic Regression model using high-confidence `gemini-decision-1` labels (already prototyped in `notebooks/use-cases/07-self-training-classifier.ipynb`).
 
 **Penny:**
 You're hired. Seriously—if you say those five answers while clicking through that clean monochrome app, I'd give you the offer before lunch.
