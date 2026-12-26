@@ -708,11 +708,11 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* Patterns from ORCHESTRATION.md & USE-CASES.md */}
+            {/* Patterns from docs/02-orchestration.md & docs/03-use-cases.md */}
             <div className="space-y-4 border-t border-[#232327] pt-8">
               <div className="text-xs text-[#8b8b93]">
                 Orchestration patterns from{" "}
-                <span className="font-mono text-[#ededef]">ORCHESTRATION.md</span>
+                <span className="font-mono text-[#ededef]">docs/02-orchestration.md</span>
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {PATTERNS.map((p) => (
@@ -738,7 +738,7 @@ export default function HomePage() {
                 <p className="mt-1 text-xs text-[#8b8b93]">
                   Verified from{" "}
                   <span className="font-mono text-[#ededef]">
-                    benchmark_xgb_rf_lr_vs_decision1.ipynb
+                    notebooks/labs/04-benchmark-xgb-rf-lr-vs-decision1.ipynb
                   </span>{" "}
                   (2,225 articles; 50-item held-out evaluation for token &amp; latency comparisons).
                 </p>
