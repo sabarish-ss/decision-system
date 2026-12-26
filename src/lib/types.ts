@@ -29,7 +29,6 @@ export interface YesNoAnswer {
   value: boolean;
   probability: number;
   confidence: number;
-  evidence: string[];
 }
 
 export interface ChoiceAnswer {
@@ -39,7 +38,6 @@ export interface ChoiceAnswer {
   probabilities: Record<string, number>;
   runnerUp: string;
   margin: number;
-  evidence: Record<string, string[]>;
 }
 
 export interface ScoreAnswer {
@@ -50,7 +48,6 @@ export interface ScoreAnswer {
   top: number;
   share: number;
   probabilities: Record<string, number>;
-  evidence: string[];
 }
 
 export type DecisionAnswer = YesNoAnswer | ChoiceAnswer | ScoreAnswer;
@@ -71,8 +68,11 @@ export interface DecisionAuditEntry {
   id: string;
   timestamp: string;
   flowId: string;
-  engine: "hf-bart-large-mnli" | "calibrated-local-v1";
+  model: string;
+  endpoint: string;
   latencyMs: number;
+  tokens: number;
+  outputTokens: number;
   outcome: GateStatus;
   reason: string;
   needsHuman: boolean;
@@ -80,6 +80,8 @@ export interface DecisionAuditEntry {
   minMarginSeen: number | null;
   answers: Record<string, DecisionAnswer>;
   inputPreview: string;
+  requestPayload: Record<string, unknown>;
+  rawResponse: Record<string, unknown>;
 }
 
 export interface UseCasePreset {
