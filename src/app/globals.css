@@ -8,9 +8,7 @@
   --line: #232327;
   --text: #ededef;
   --muted: #8b8b93;
-  --signal-pass: #34d399;
-  --signal-warn: #fbbf24;
-  --signal-fail: #f87171;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 body {
@@ -22,6 +20,34 @@ body {
 
 .tabular {
   font-variant-numeric: tabular-nums;
+}
+
+.bar-fill {
+  transform-origin: left center;
+  transition: transform 220ms var(--ease);
+}
+
+.panel-enter {
+  animation: panelFade 180ms var(--ease) both;
+}
+
+@keyframes panelFade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar-fill,
+  .panel-enter {
+    animation: none;
+    transition: none;
+  }
 }
 
 ::-webkit-scrollbar {
