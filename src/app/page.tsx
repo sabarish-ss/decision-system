@@ -558,102 +558,172 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* TAB 2: FLOW TRAVERSAL */}
+        {/* TAB 2: FLOW TRAVERSAL (SYSTEM DESIGN VIEW) */}
         {tab === "flow" && (
-          <div className="panel-enter space-y-6">
-            <div>
-              <h2 className="text-base font-semibold">Single-pass decision traversal</h2>
-              <p className="mt-1 text-xs text-[#8b8b93]">
-                All questions are evaluated in parallel over one shared input inside a single{" "}
-                <span className="font-mono text-[#ededef]">POST /v1beta/decisions</span> call.
-              </p>
+          <div className="panel-enter space-y-8">
+            <div className="flex flex-wrap items-baseline justify-between gap-4">
+              <div>
+                <h2 className="text-base font-semibold">Hybrid decision architecture</h2>
+                <p className="mt-1 text-xs text-[#8b8b93]">
+                  System design view: fast classical routing absorbs easy traffic at $0; only
+                  uncertain cases escalate to one parallel{" "}
+                  <span className="font-mono text-[#ededef]">gemini-decision-1</span> pass.
+                </p>
+              </div>
+              <span className="tabular font-mono text-xs text-[#8b8b93]">
+                {selectedPreset.questions.length} heads · 1 HTTP call · 0 output tokens
+              </span>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-5">
-              {[
-                {
-                  step: "01",
-                  title: "Input",
-                  detail: result ? `${result.inputPreview}` : `${inputText.length} chars queued`,
-                },
-                {
-                  step: "02",
-                  title: "Fast path",
-                  detail: "Classical ML (LR / TF-IDF) handles confident 80% at $0",
-                },
-                {
-                  step: "03",
-                  title: "Decision-1 batch",
-                  detail: `${selectedPreset.questions.length} questions · 1 call · 0 output tokens`,
-                },
-                {
-                  step: "04",
-                  title: "Policy gate",
-                  detail: `conf ≥ ${pct(minConfidence)} · margin ≥ ${pct(minMargin)}`,
-                },
-                {
-                  step: "05",
-                  title: "Outcome",
-                  detail: liveGate ? liveGate.outcome : "Awaiting live run",
-                },
-              ].map((node) => (
-                <div
-                  key={node.step}
-                  className="rounded border border-[#232327] bg-[#111113] p-4"
-                >
-                  <div className="font-mono text-[11px] text-[#52525b]">{node.step}</div>
-                  <div className="mt-1 text-sm font-medium text-[#ededef]">{node.title}</div>
-                  <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-[#8b8b93]">
-                    {node.detail}
-                  </p>
-                </div>
-              ))}
+            {/* Interactive SVG Architecture Flow */}
+            <div className="overflow-x-auto rounded border border-[#232327] bg-[#111113] p-6">
+              <svg
+                viewBox="0 0 920 260"
+                className="mx-auto w-full min-w-[740px] max-w-4xl"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                {/* Connectors */}
+                <path d="M120 130 H190" stroke="#3f3f46" strokeWidth="1.5" />
+                <path d="M350 105 C390 105, 390 50, 440 50 H710" stroke="#34d399" strokeWidth="1.5" strokeDasharray="4 4" />
+                <path d="M350 155 C390 155, 390 175, 440 175" stroke="#fbbf24" strokeWidth="1.5" />
+                <path d="M640 175 H710" stroke="#3f3f46" strokeWidth="1.5" />
+
+                {/* Node 1: Input */}
+                <rect x="10" y="95" width="110" height="70" rx="6" fill="#0a0a0b" stroke="#232327" />
+                <text x="65" y="124" textAnchor="middle" fill="#ededef" fontSize="12" fontWeight="600">
+                  Input
+                </text>
+                <text x="65" y="144" textAnchor="middle" fill="#8b8b93" fontSize="10" fontFamily="monospace">
+                  text / pdf / img
+                </text>
+
+                {/* Node 2: Classical Fast Path */}
+                <rect x="190" y="85" width="160" height="90" rx="6" fill="#0a0a0b" stroke="#34d399" strokeOpacity="0.45" />
+                <text x="270" y="114" textAnchor="middle" fill="#ededef" fontSize="12" fontWeight="600">
+                  Fast Path (LR)
+                </text>
+                <text x="270" y="133" textAnchor="middle" fill="#8b8b93" fontSize="10" fontFamily="monospace">
+                  TF-IDF · ~1ms · $0
+                </text>
+                <text x="270" y="152" textAnchor="middle" fill="#34d399" fontSize="10" fontFamily="monospace">
+                  80% confident ≥ 0.60
+                </text>
+
+                {/* Fast Exit Label */}
+                <text x="550" y="40" textAnchor="middle" fill="#34d399" fontSize="10" fontFamily="monospace">
+                  confident fast-exit (skips API, saves 80.6% tokens)
+                </text>
+
+                {/* Node 3: Decision-1 Parallel Batch */}
+                <rect x="440" y="105" width="200" height="135" rx="6" fill="#0a0a0b" stroke="#52525b" />
+                <text x="540" y="128" textAnchor="middle" fill="#ededef" fontSize="12" fontWeight="600">
+                  gemini-decision-1
+                </text>
+                <text x="540" y="144" textAnchor="middle" fill="#8b8b93" fontSize="9.5" fontFamily="monospace">
+                  POST /v1beta/decisions
+                </text>
+                <rect x="456" y="158" width="168" height="20" rx="3" fill="#18181b" stroke="#27272a" />
+                <text x="540" y="172" textAnchor="middle" fill="#ededef" fontSize="9.5" fontFamily="monospace">
+                  noul · P(true) ∈ [0.01, 0.99]
+                </text>
+                <rect x="456" y="184" width="168" height="20" rx="3" fill="#18181b" stroke="#27272a" />
+                <text x="540" y="198" textAnchor="middle" fill="#ededef" fontSize="9.5" fontFamily="monospace">
+                  choice · P(k) + margin
+                </text>
+                <rect x="456" y="210" width="168" height="20" rx="3" fill="#18181b" stroke="#27272a" />
+                <text x="540" y="224" textAnchor="middle" fill="#ededef" fontSize="9.5" fontFamily="monospace">
+                  score · E[level]
+                </text>
+
+                {/* Node 4: Deterministic Gate */}
+                <rect x="710" y="25" width="195" height="52" rx="6" fill="#0a0a0b" stroke="#34d399" strokeOpacity="0.6" />
+                <text x="807" y="47" textAnchor="middle" fill="#34d399" fontSize="11.5" fontWeight="600">
+                  AUTO_DECIDE
+                </text>
+                <text x="807" y="64" textAnchor="middle" fill="#8b8b93" fontSize="9.5" fontFamily="monospace">
+                  conf ≥ {pct(minConfidence)} · margin ≥ {pct(minMargin)}
+                </text>
+
+                <rect x="710" y="140" width="195" height="72" rx="6" fill="#0a0a0b" stroke="#fbbf24" strokeOpacity="0.55" />
+                <text x="807" y="165" textAnchor="middle" fill="#fbbf24" fontSize="11.5" fontWeight="600">
+                  HUMAN_REVIEW / FLAG
+                </text>
+                <text x="807" y="183" textAnchor="middle" fill="#8b8b93" fontSize="9.5" fontFamily="monospace">
+                  {liveGate ? `Live: ${liveGate.outcome}` : "Low conf or tight margin"}
+                </text>
+                <text x="807" y="199" textAnchor="middle" fill="#52525b" fontSize="9" fontFamily="monospace">
+                  logged to JSONL audit
+                </text>
+              </svg>
+            </div>
+
+            {/* Side-by-side System Comparison */}
+            <div className="grid grid-cols-1 gap-6 border-t border-[#232327] pt-6 md:grid-cols-2">
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-[#8b8b93]">Autoregressive chat LLM</div>
+                <ul className="space-y-1.5 text-xs leading-relaxed text-[#8b8b93]">
+                  <li>• Decodes JSON token-by-token (latency scales with output length)</li>
+                  <li>• Risk of truncation, invalid JSON, or regex repair loops</li>
+                  <li>• Self-reported &quot;confidence: 9/10&quot; is uncalibrated text</li>
+                </ul>
+              </div>
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-[#ededef]">Decision model (gemini-decision-1)</div>
+                <ul className="space-y-1.5 text-xs leading-relaxed text-[#8b8b93]">
+                  <li>• Zero output tokens — probability heads evaluated in one pass</li>
+                  <li>• Structurally valid by contract (no JSON parsing failures)</li>
+                  <li>• Calibrated probabilities (0.01–0.99) safe for hard thresholds</li>
+                </ul>
+              </div>
             </div>
           </div>
         )}
 
-        {/* TAB 3: BENCHMARK */}
+        {/* TAB 3: BENCHMARK & BEYOND-TICKETS EXPLORER */}
         {tab === "benchmark" && (
-          <div className="panel-enter space-y-8">
-            <div>
-              <h2 className="text-base font-semibold">BBC News 5-class benchmark</h2>
-              <p className="mt-1 text-xs text-[#8b8b93]">
-                Verified results from{" "}
-                <span className="font-mono text-[#ededef]">
-                  benchmark_xgb_rf_lr_vs_decision1.ipynb
-                </span>{" "}
-                (2,225 articles; 50-article held-out evaluation for token &amp; latency numbers).
-              </p>
+          <div className="panel-enter space-y-10">
+            <div className="space-y-4">
+              <div>
+                <h2 className="text-base font-semibold">BBC News 5-class benchmark</h2>
+                <p className="mt-1 text-xs text-[#8b8b93]">
+                  Verified from{" "}
+                  <span className="font-mono text-[#ededef]">
+                    benchmark_xgb_rf_lr_vs_decision1.ipynb
+                  </span>{" "}
+                  (2,225 articles; 50-item held-out evaluation for token &amp; latency comparisons).
+                </p>
+              </div>
+
+              {/* Visual Accuracy & Token Bars */}
+              <div className="space-y-3 rounded border border-[#232327] bg-[#111113] p-5">
+                {[
+                  { label: "Logistic Regression (TF-IDF)", acc: 0.98, tok: "0 tok", time: "0.76s", color: "bg-[#34d399]" },
+                  { label: "Random Forest (TF-IDF)", acc: 0.98, tok: "0 tok", time: "—", color: "bg-[#34d399]" },
+                  { label: "XGBoost (TF-IDF)", acc: 0.98, tok: "0 tok", time: "—", color: "bg-[#34d399]" },
+                  { label: "gemini-decision-1 (Zero-Shot)", acc: 0.94, tok: "29,505 tok", time: "29.13s", color: "bg-[#8b8b93]" },
+                  { label: "Hybrid (LR < 0.60 → Decision-1)", acc: 0.98, tok: "5,737 tok (-80.6%)", time: "9.73s", color: "bg-[#ededef]" },
+                ].map((r) => (
+                  <div key={r.label} className="grid grid-cols-12 items-center gap-3 text-xs">
+                    <span className="col-span-5 truncate text-[#ededef]">{r.label}</span>
+                    <div className="col-span-4 h-2 overflow-hidden rounded-full bg-[#1a1a1e]">
+                      <div
+                        className={`bar-fill h-full w-full ${r.color}`}
+                        style={{ transform: `scaleX(${r.acc})` }}
+                      />
+                    </div>
+                    <span className="tabular col-span-3 text-right font-mono text-[11px] text-[#8b8b93]">
+                      {(r.acc * 100).toFixed(0)}% · {r.tok}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
 
-            <div className="overflow-x-auto border-y border-[#232327]">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[#232327] text-[#52525b]">
-                    <th className="py-3 pr-4 font-normal">Approach</th>
-                    <th className="py-3 pr-4 font-normal">Accuracy</th>
-                    <th className="py-3 pr-4 font-normal">Wall time</th>
-                    <th className="py-3 pr-4 font-normal">Tokens (50 items)</th>
-                    <th className="py-3 font-normal">Note</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#232327]">
-                  {BENCHMARK_ROWS.map((row) => (
-                    <tr key={row.name} className="text-[#ededef]">
-                      <td className="py-3 pr-4 font-medium">{row.name}</td>
-                      <td className="tabular py-3 pr-4 font-mono">{row.accuracy}</td>
-                      <td className="tabular py-3 pr-4 font-mono text-[#8b8b93]">{row.latency}</td>
-                      <td className="tabular py-3 pr-4 font-mono text-[#8b8b93]">{row.tokens}</td>
-                      <td className="py-3 text-[#8b8b93]">{row.note}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="max-w-xl space-y-4">
+            {/* Volume Projection */}
+            <div className="max-w-xl space-y-4 border-t border-[#232327] pt-6">
               <div className="flex justify-between text-xs">
-                <span className="text-[#8b8b93]">Monthly volume projection</span>
+                <span className="text-[#8b8b93]">Monthly volume projection (repo ratio)</span>
                 <span className="tabular font-mono text-[#ededef]">
                   {monthlyVolume.toLocaleString()} items/mo
                 </span>
@@ -686,6 +756,34 @@ export default function HomePage() {
                     {(savedTokens / 1_000_000).toFixed(1)}M (80.6%)
                   </div>
                 </div>
+              </div>
+            </div>
+
+            {/* Beyond Tickets: System Design Use-Case Explorer */}
+            <div className="space-y-4 border-t border-[#232327] pt-6">
+              <div>
+                <h3 className="text-sm font-semibold">Where else decision models beat chat LLMs</h3>
+                <p className="mt-1 text-xs text-[#8b8b93]">
+                  Any high-throughput gate where you need calibrated branching, not generated prose.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {[
+                  { area: "RAG Verification", rule: "noul: Is claim grounded in retrieved chunk? Drop ungrounded context before generation." },
+                  { area: "Agent Tool Guardrails", rule: "noul + choice: Pre-flight check on every tool call before destructive writes execute." },
+                  { area: "SRE Incident Routing", rule: "choice + score: Assign P0–P3 severity and owning on-call team from raw stack traces." },
+                  { area: "E-Commerce Fraud Gate", rule: "noul: Hold suspicious orders for 3DS challenge when P(fraud) ≥ 0.45." },
+                  { area: "Legal Clause Redlining", rule: "choice + score: Flag indemnity, liability caps, and IP transfer risk across PDFs." },
+                  { area: "Self-Training Loops", rule: "Use high-confidence Decision-1 labels to retrain free local LR/XGBoost fast paths." },
+                ].map((item) => (
+                  <div
+                    key={item.area}
+                    className="rounded border border-[#232327] bg-[#111113] p-4"
+                  >
+                    <div className="text-xs font-semibold text-[#ededef]">{item.area}</div>
+                    <p className="mt-1.5 text-xs leading-relaxed text-[#8b8b93]">{item.rule}</p>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
