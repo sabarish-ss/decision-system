@@ -145,8 +145,16 @@ export default function HomePage() {
           <div className="border-t border-[#232327] bg-[#111113]">
             <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-5 py-2.5 text-xs">
               <label htmlFor="api-key-input" className="text-[#8b8b93]">
-                Gemini API key (kept in this tab only)
+                Gemini API key for <span className="font-mono text-[#ededef]">gemini-decision-1</span>
               </label>
+              <a
+                href="https://aistudio.google.com/apikey"
+                target="_blank"
+                rel="noreferrer"
+                className="text-[#ededef] underline decoration-[#52525b] underline-offset-4 hover:decoration-[#ededef]"
+              >
+                Get key at Google AI Studio ↗
+              </a>
               <input
                 id="api-key-input"
                 type="password"
