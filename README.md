@@ -83,13 +83,33 @@ All files use `lowercase-kebab-case` (except `README.md` and `decision_kit/*.py`
 ```text
 decision-system/
 ├── README.md
+├── .github/workflows/ci.yml
 ├── docs/          01-deep-dive → 05-council-debate-spec
 ├── notebooks/
 │   ├── labs/      01-tutorial → 04-benchmark-xgb-rf-lr-vs-decision1
 │   └── use-cases/ 01-support-ticket-orchestrator → 07-self-training-classifier
 ├── decision_kit/  Python package (questions, client, answers, gates, flow, hybrid, audit)
 ├── src/           Next.js 15 workbench (/api/decide, /api/health, page.tsx)
+├── tests/         Offline unit tests (test_decision_kit.py, scoring-engine.test.ts)
 ├── images/        slide-01..04, use-case-01..07
 ├── logs/          01-support-tickets → 06-review-insights (.jsonl)
 └── receipts/      sample receipt images & claims.csv
 ```
+
+---
+
+## Verification & Honest Limits
+
+Run all offline checks (no API key required):
+
+```bash
+pytest -v tests/test_decision_kit.py   # 7 passed
+npm test                               # 4 passed (node --test)
+npx tsc --noEmit                       # clean
+npm run build                          # Next.js 15 production build
+```
+
+- **BYOK live inference:** The hosted app never fakes results; enter a Google AI Studio key (`sessionStorage` only) or it returns `401`.
+- **Benchmark scope:** BBC News timing and token counts (`29,505` vs `5,737` tokens, `-80.6%`) are measured on a `50`-item held-out evaluation subset from the `2,225`-article dataset.
+- **No server-side persistence:** Audit history in the workbench lives in browser memory for the current session only.
+- **Upstream schema caveat:** `POST /v1beta/decisions` is `v1beta`; field aliases are isolated in `decision_kit/answers.py` and `src/lib/scoring-engine.ts`.
