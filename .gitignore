@@ -8,6 +8,9 @@
 *vista-360*
 *dataneurus*
 
+# Local scratch artifacts
+.archify/
+
 # Python & Jupyter
 __pycache__/
 *.py[cod]
