@@ -229,61 +229,139 @@ export async function callGeminiDecisionApi(params: {
 export function evaluateGate(
   answers: Record<string, DecisionAnswer>,
   minConfidence: number,
-  minMargin: number
+  minMargin: number,
+  alarmLine?: number
 ): {
   outcome: GateStatus;
   reason: string;
   needsHuman: boolean;
   minConfidenceSeen: number;
   minMarginSeen: number | null;
+  triggeredBy: string;
 } {
   const confs: number[] = [];
   const margins: number[] = [];
+  let alarmHit: { id: string; probability: number } | null = null;
+  let weakestId = "all";
+  let minConf = 1;
+  let minMargId = "all";
+  let minMarg: number | null = null;
 
-  for (const ans of Object.values(answers)) {
+  for (const [id, ans] of Object.entries(answers)) {
     if (ans.type === "yes_no") {
       confs.push(ans.confidence);
+      if (ans.confidence < minConf) {
+        minConf = ans.confidence;
+        weakestId = id;
+      }
+      if (
+        alarmLine !== undefined &&
+        ans.probability >= alarmLine &&
+        (!alarmHit || ans.probability > alarmHit.probability)
+      ) {
+        alarmHit = { id, probability: ans.probability };
+      }
     } else if (ans.type === "pick_one") {
       confs.push(ans.confidence);
+      if (ans.confidence < minConf) {
+        minConf = ans.confidence;
+        weakestId = id;
+      }
       margins.push(ans.margin);
+      if (minMarg === null || ans.margin < minMarg) {
+        minMarg = ans.margin;
+        minMargId = id;
+      }
     }
   }
 
-  const minConf = confs.length ? Math.min(...confs) : 1;
-  const minMarg = margins.length ? Math.min(...margins) : null;
-
-  if (minConf < minConfidence) {
+  if (alarmHit && alarmLine !== undefined) {
     return {
       outcome: "HUMAN_REVIEW",
-      reason: `Lowest confidence (${(minConf * 100).toFixed(1)}%) fell below gate (${(minConfidence * 100).toFixed(0)}%).`,
+      reason: `Alarm fired on "${alarmHit.id}": P(yes) = ${(alarmHit.probability * 100).toFixed(1)}% >= alarm line (${(alarmLine * 100).toFixed(0)}%).`,
       needsHuman: true,
-      minConfidenceSeen: round(minConf),
+      minConfidenceSeen: round(confs.length ? minConf : 1),
       minMarginSeen: minMarg !== null ? round(minMarg) : null,
+      triggeredBy: alarmHit.id,
+    };
+  }
+
+  const effectiveMinConf = confs.length ? minConf : 1;
+  if (effectiveMinConf < minConfidence) {
+    return {
+      outcome: "HUMAN_REVIEW",
+      reason: `Lowest confidence on "${weakestId}" (${(effectiveMinConf * 100).toFixed(1)}%) fell below gate (${(minConfidence * 100).toFixed(0)}%).`,
+      needsHuman: true,
+      minConfidenceSeen: round(effectiveMinConf),
+      minMarginSeen: minMarg !== null ? round(minMarg) : null,
+      triggeredBy: weakestId,
     };
   }
 
   if (minMarg !== null && minMarg < minMargin) {
     return {
       outcome: "FLAG_MARGIN",
-      reason: `Top choice margin (${(minMarg * 100).toFixed(1)}%) is below threshold (${(minMargin * 100).toFixed(0)}%) — model is torn.`,
+      reason: `Top choice margin on "${minMargId}" (${(minMarg * 100).toFixed(1)}%) is below threshold (${(minMargin * 100).toFixed(0)}%) — model is torn.`,
       needsHuman: true,
-      minConfidenceSeen: round(minConf),
+      minConfidenceSeen: round(effectiveMinConf),
       minMarginSeen: round(minMarg),
+      triggeredBy: minMargId,
     };
   }
 
   return {
     outcome: "AUTO_DECIDE",
-    reason: "All answers cleared confidence and margin gates.",
+    reason: "All answers cleared alarm, confidence, and margin gates.",
     needsHuman: false,
-    minConfidenceSeen: round(minConf),
+    minConfidenceSeen: round(effectiveMinConf),
     minMarginSeen: minMarg !== null ? round(minMarg) : null,
+    triggeredBy: "all",
   };
 }
 
+const QUESTION_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
 export function sanitizeQuestions(raw: unknown): DecisionQuestion[] {
   if (!Array.isArray(raw)) return [];
-  return raw.slice(0, 12) as DecisionQuestion[];
+  const valid: DecisionQuestion[] = [];
+  const seen = new Set<string>();
+
+  for (const item of raw.slice(0, 12)) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === "string" ? rec.id.trim() : "";
+    const type = rec.type;
+    const prompt = typeof rec.prompt === "string" ? rec.prompt.trim() : "";
+
+    if (!QUESTION_ID_PATTERN.test(id) || seen.has(id)) continue;
+
+    if (type === "yes_no") {
+      if (!prompt) continue;
+      valid.push({ id, type: "yes_no", prompt });
+      seen.add(id);
+    } else if (type === "pick_one") {
+      if (!rec.options || typeof rec.options !== "object" || Array.isArray(rec.options)) continue;
+      const cleanOpts: Record<string, string> = {};
+      for (const [k, v] of Object.entries(rec.options as Record<string, unknown>)) {
+        const key = k.trim();
+        const desc = typeof v === "string" ? v.trim() : "";
+        if (key && desc) cleanOpts[key] = desc;
+      }
+      if (Object.keys(cleanOpts).length < 2) continue;
+      valid.push({ id, type: "pick_one", prompt, options: cleanOpts });
+      seen.add(id);
+    } else if (type === "rate") {
+      if (!Array.isArray(rec.levels)) continue;
+      const cleanLevels = rec.levels
+        .map((l) => (typeof l === "string" ? l.trim() : ""))
+        .filter(Boolean);
+      if (cleanLevels.length < 2) continue;
+      valid.push({ id, type: "rate", prompt, levels: cleanLevels });
+      seen.add(id);
+    }
+  }
+
+  return valid;
 }
 
 export type { DecisionRequest };

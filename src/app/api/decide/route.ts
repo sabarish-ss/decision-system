@@ -26,24 +26,48 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = (await req.json()) as Partial<DecisionRequest>;
+    let body: Partial<DecisionRequest>;
+    try {
+      body = (await req.json()) as Partial<DecisionRequest>;
+    } catch {
+      return NextResponse.json(
+        { error: "Request body must be valid JSON.", code: "INVALID_JSON" },
+        { status: 400 }
+      );
+    }
+
     const inputText = typeof body.inputText === "string" ? body.inputText.trim() : "";
     const flowId =
-      typeof body.flowId === "string" && body.flowId.trim() ? body.flowId.trim() : "custom";
+      typeof body.flowId === "string" && body.flowId.trim() ? body.flowId.trim().slice(0, 64) : "custom";
     const questions = sanitizeQuestions(body.questions);
 
     if (!inputText) {
-      return NextResponse.json({ error: "inputText is required." }, { status: 400 });
+      return NextResponse.json({ error: "inputText is required.", code: "INVALID_INPUT" }, { status: 400 });
     }
     if (inputText.length > 16000) {
-      return NextResponse.json({ error: "inputText exceeds 16,000 characters." }, { status: 400 });
+      return NextResponse.json(
+        { error: "inputText exceeds 16,000 characters.", code: "INPUT_TOO_LARGE" },
+        { status: 400 }
+      );
     }
     if (questions.length === 0) {
-      return NextResponse.json({ error: "At least one question is required." }, { status: 400 });
+      return NextResponse.json(
+        {
+          error:
+            "At least one valid question is required (yes_no needs prompt, pick_one needs >=2 options, rate needs >=2 levels).",
+          code: "INVALID_QUESTIONS",
+        },
+        { status: 400 }
+      );
     }
 
-    const minConfidence = Math.min(0.99, Math.max(0.1, body.gateConfig?.minConfidence ?? 0.72));
-    const minMargin = Math.min(0.9, Math.max(0.0, body.gateConfig?.minMargin ?? 0.18));
+    const minConfidence = Math.min(0.99, Math.max(0.1, Number(body.gateConfig?.minConfidence ?? 0.72) || 0.72));
+    const minMargin = Math.min(0.9, Math.max(0.0, Number(body.gateConfig?.minMargin ?? 0.18) || 0.18));
+    const rawAlarm = (body.gateConfig as { alarmLine?: unknown } | undefined)?.alarmLine;
+    const alarmLine =
+      rawAlarm !== undefined && Number.isFinite(Number(rawAlarm))
+        ? Math.min(0.95, Math.max(0.05, Number(rawAlarm)))
+        : undefined;
 
     const { answers, tokens, requestPayload, rawResponse } = await callGeminiDecisionApi({
       apiKey,
@@ -51,7 +75,7 @@ export async function POST(req: Request) {
       questions,
     });
 
-    const gate = evaluateGate(answers, minConfidence, minMargin);
+    const gate = evaluateGate(answers, minConfidence, minMargin, alarmLine);
     const latencyMs = Math.max(1, Math.round(performance.now() - started));
 
     const entry: DecisionAuditEntry = {
