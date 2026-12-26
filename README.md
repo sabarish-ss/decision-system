@@ -1,6 +1,6 @@
 # gemini-decision-1: Start Here
 
-> **Live App:** [decision-systems-sabarish-ss-projects.vercel.app](https://decision-systems-sabarish-ss-projects.vercel.app) — Interactive Next.js workbench calling `POST /v1beta/decisions` (`gemini-decision-1`, `0` output tokens).
+> **Live App:** [decision-systems-mauve.vercel.app](https://decision-systems-mauve.vercel.app) — Interactive Next.js workbench calling `POST /v1beta/decisions` (`gemini-decision-1`, `0` output tokens).
 > **Read time:** 8 minutes. Each section stands alone, so skip around.
 
 ```
@@ -20,8 +20,12 @@
 decision-system/
 │
 ├── README.md                <- you are here: what it is, how to call it
-├── ORCHESTRATION.md         <- how to chain many decisions into one flow
-├── USE-CASES.md             <- every notebook as a flowchart + 15 more ideas
+├── docs/
+│   ├── 01-deep-dive.md
+│   ├── 02-orchestration.md  <- how to chain many decisions into one flow
+│   ├── 03-use-cases.md      <- every notebook as a flowchart + 15 more ideas
+│   ├── 04-context.md
+│   └── 05-council-debate-spec.md
 ├── requirements.txt
 │
 ├── decision_kit/            <- the Python library every notebook uses
@@ -33,7 +37,9 @@ decision-system/
 │   ├── hybrid.py            teacher -> student cascade
 │   └── audit.py             JSONL record of every decision
 │
-└── Use case 1..7 - *.ipynb  <- runnable projects
+└── notebooks/
+    ├── labs/                <- 01..04 tutorials & BBC benchmark
+    └── use-cases/           <- 01..07 runnable projects
 ```
 
 ---
@@ -213,7 +219,7 @@ sure_no(d["urgent"])                    # P(no) >= 0.85
 
 ---
 
-## 6. The patterns (details in ORCHESTRATION.md)
+## 6. The patterns (details in docs/02-orchestration.md)
 
 ```
  1. GATE        one call ──► sure? act : person
@@ -248,7 +254,7 @@ echo GEMINI_API_KEY=your-key > .env
 jupyter lab
 ```
 
-Open any `Use case N - ....ipynb` and run top to bottom.
+Open any `notebooks/use-cases/01..07-*.ipynb` and run top to bottom.
 
 ---
 
