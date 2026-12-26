@@ -1,5 +1,6 @@
 # gemini-decision-1: Start Here
 
+> **Live App:** [decision-systems-sabarish-ss-projects.vercel.app](https://decision-systems-sabarish-ss-projects.vercel.app) — Interactive Next.js workbench calling `POST /v1beta/decisions` (`gemini-decision-1`, `0` output tokens).
 > **Read time:** 8 minutes. Each section stands alone, so skip around.
 
 ```
