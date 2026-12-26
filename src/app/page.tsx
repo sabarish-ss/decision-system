@@ -7,8 +7,11 @@ import {
   Activity,
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Cpu,
+  KeyRound,
   Play,
   ShieldCheck,
   SlidersHorizontal,
@@ -51,11 +54,39 @@ export default function HomePage() {
     USE_CASE_PRESETS[0].defaultGate.minConfidence
   );
   const [minMargin, setMinMargin] = useState<number>(USE_CASE_PRESETS[0].defaultGate.minMargin);
+  const [apiKey, setApiKey] = useState<string>("");
+  const [showKeyInput, setShowKeyInput] = useState<boolean>(false);
+  const [serverKeyConfigured, setServerKeyConfigured] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<DecisionAuditEntry | null>(null);
   const [auditLog, setAuditLog] = useState<DecisionAuditEntry[]>([]);
+  const [showProof, setShowProof] = useState<boolean>(true);
   const [copied, setCopied] = useState<boolean>(false);
+
+  useEffect(() => {
+    const saved = window.sessionStorage.getItem("gemini_decision_key") || "";
+    if (saved) setApiKey(saved);
+
+    fetch("/api/decide")
+      .then((r) => r.json())
+      .then((d: { serverKeyConfigured?: boolean }) => {
+        setServerKeyConfigured(Boolean(d.serverKeyConfigured));
+        if (!d.serverKeyConfigured && !saved) {
+          setShowKeyInput(true);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  function handleSaveKey(val: string) {
+    setApiKey(val);
+    if (val.trim()) {
+      window.sessionStorage.setItem("gemini_decision_key", val.trim());
+    } else {
+      window.sessionStorage.removeItem("gemini_decision_key");
+    }
+  }
 
   async function runDecision(
     preset = selectedPreset,
@@ -66,9 +97,12 @@ export default function HomePage() {
     setLoading(true);
     setError(null);
     try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (apiKey.trim()) headers["x-goog-api-key"] = apiKey.trim();
+
       const res = await fetch("/api/decide", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           flowId: preset.id,
           inputText: text,
@@ -78,7 +112,8 @@ export default function HomePage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || "Decision request failed.");
+        setError(data.error || "Inference request failed.");
+        if (data.code === "MISSING_API_KEY") setShowKeyInput(true);
       } else {
         const entry = data as DecisionAuditEntry;
         setResult(entry);
@@ -91,31 +126,23 @@ export default function HomePage() {
     }
   }
 
-  useEffect(() => {
-    void runDecision(
-      USE_CASE_PRESETS[0],
-      USE_CASE_PRESETS[0].sampleInputs[0].text,
-      USE_CASE_PRESETS[0].defaultGate.minConfidence,
-      USE_CASE_PRESETS[0].defaultGate.minMargin
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   function handleSelectPreset(preset: UseCasePreset) {
     setSelectedPreset(preset);
     const sample = preset.sampleInputs[0]?.text ?? "";
     setInputText(sample);
     setMinConfidence(preset.defaultGate.minConfidence);
     setMinMargin(preset.defaultGate.minMargin);
-    void runDecision(preset, sample, preset.defaultGate.minConfidence, preset.defaultGate.minMargin);
+    setError(null);
   }
 
   function handleCopyJson() {
     if (!result) return;
-    void navigator.clipboard.writeText(JSON.stringify(result, null, 2));
+    void navigator.clipboard.writeText(JSON.stringify(result.rawResponse, null, 2));
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   }
+
+  const readyToCall = serverKeyConfigured || Boolean(apiKey.trim());
 
   return (
     <div className="min-h-screen bg-[#0d1117] text-[#e6edf3]">
@@ -131,41 +158,75 @@ export default function HomePage() {
                 Decision Systems
               </h1>
               <p className="text-xs text-[#8b949e]">
-                Structured Single-Pass Probability Scoring
+                Live <span className="font-mono text-[#e6edf3]">gemini-decision-1</span> Inference
+                · 0 Output Tokens
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <span className="hidden items-center gap-1.5 rounded-full border border-[#30363d] bg-[#161b22] px-2.5 py-1 text-xs text-[#8b949e] sm:inline-flex">
+          <div className="flex items-center gap-2.5">
+            <span className="hidden items-center gap-1.5 rounded-full border border-[#30363d] bg-[#161b22] px-2.5 py-1 font-mono text-[11px] text-[#8b949e] sm:inline-flex">
               <Cpu className="h-3.5 w-3.5 text-[#2dba4e]" />
-              {result?.engine === "hf-bart-large-mnli"
-                ? "Open-Source LLM (BART-MNLI)"
-                : "Zero-Key Calibrated Engine"}
+              v1beta/decisions
             </span>
+            <button
+              onClick={() => setShowKeyInput((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition ${
+                readyToCall
+                  ? "border-[#2dba4e]/40 bg-[#2dba4e]/10 text-[#3fb950]"
+                  : "border-[#d29922]/50 bg-[#d29922]/10 text-[#e3b341]"
+              }`}
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+              {serverKeyConfigured ? "Server Key Active" : apiKey.trim() ? "Key Set" : "Add API Key"}
+            </button>
             <a
               href="https://github.com/sabarish-ss/decision-system"
               target="_blank"
               rel="noreferrer"
               className="rounded-md border border-[#30363d] bg-[#161b22] px-3 py-1.5 text-xs font-medium text-[#e6edf3] transition hover:border-[#8b949e]"
             >
-              GitHub Repo
+              GitHub
             </a>
           </div>
         </div>
+
+        {/* Optional In-Browser API Key Drawer */}
+        {showKeyInput && (
+          <div className="border-t border-[#30363d] bg-[#161b22] px-4 py-3 sm:px-6">
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3">
+              <span className="text-xs text-[#8b949e]">
+                Live inference requires a{" "}
+                <span className="font-mono text-[#e6edf3]">GEMINI_API_KEY</span> (stored only in
+                this tab&apos;s sessionStorage, never logged):
+              </span>
+              <input
+                type="password"
+                value={apiKey}
+                onChange={(e) => handleSaveKey(e.target.value)}
+                placeholder="AIza..."
+                className="min-w-[260px] flex-1 rounded-md border border-[#30363d] bg-[#0d1117] px-3 py-1.5 font-mono text-xs text-[#e6edf3] placeholder-[#8b949e] focus:border-[#2dba4e] focus:outline-none"
+              />
+              <button
+                onClick={() => setShowKeyInput(false)}
+                className="rounded-md border border-[#30363d] bg-[#0d1117] px-3 py-1.5 text-xs text-[#e6edf3] hover:border-[#8b949e]"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        )}
       </header>
 
-      {/* Main Content */}
+      {/* Main */}
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Sidebar: Use Cases */}
+          {/* Sidebar */}
           <aside className="lg:col-span-3">
             <div className="rounded-lg border border-[#30363d] bg-[#161b22] p-3">
-              <div className="mb-2.5 flex items-center justify-between px-1">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-[#8b949e]">
-                  Use Cases ({USE_CASE_PRESETS.length})
-                </h2>
-              </div>
+              <h2 className="mb-2.5 px-1 text-xs font-semibold uppercase tracking-wider text-[#8b949e]">
+                Use Cases ({USE_CASE_PRESETS.length})
+              </h2>
               <div className="space-y-1.5">
                 {USE_CASE_PRESETS.map((preset) => {
                   const active = preset.id === selectedPreset.id;
@@ -179,19 +240,15 @@ export default function HomePage() {
                           : "border-transparent bg-transparent text-[#8b949e] hover:border-[#30363d] hover:bg-[#0d1117]/60 hover:text-[#e6edf3]"
                       }`}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold">{preset.title}</span>
-                      </div>
-                      <p className="mt-0.5 line-clamp-2 text-[11px] text-[#8b949e]">
-                        {preset.category}
-                      </p>
+                      <div className="text-xs font-semibold">{preset.title}</div>
+                      <p className="mt-0.5 text-[11px] text-[#8b949e]">{preset.category}</p>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* Gate Controls */}
+            {/* Confidence Gates */}
             <div className="mt-4 rounded-lg border border-[#30363d] bg-[#161b22] p-4">
               <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#8b949e]">
                 <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -232,9 +289,8 @@ export default function HomePage() {
             </div>
           </aside>
 
-          {/* Center + Right: Workbench */}
+          {/* Workbench */}
           <section className="space-y-6 lg:col-span-9">
-            {/* Input Card */}
             <div className="rounded-lg border border-[#30363d] bg-[#161b22] p-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
@@ -243,20 +299,16 @@ export default function HomePage() {
                   </h2>
                   <p className="mt-0.5 text-xs text-[#8b949e]">{selectedPreset.subtitle}</p>
                 </div>
-                <span className="rounded-full border border-[#30363d] bg-[#0d1117] px-2.5 py-0.5 text-[11px] font-mono text-[#8b949e]">
-                  {selectedPreset.questions.length} batched questions
+                <span className="rounded-full border border-[#30363d] bg-[#0d1117] px-2.5 py-0.5 font-mono text-[11px] text-[#8b949e]">
+                  {selectedPreset.questions.length} batched questions (noul / choice / score)
                 </span>
               </div>
 
-              {/* Sample pills */}
               <div className="mt-4 flex flex-wrap gap-2">
                 {selectedPreset.sampleInputs.map((sample) => (
                   <button
                     key={sample.label}
-                    onClick={() => {
-                      setInputText(sample.text);
-                      void runDecision(selectedPreset, sample.text, minConfidence, minMargin);
-                    }}
+                    onClick={() => setInputText(sample.text)}
                     className="rounded-full border border-[#30363d] bg-[#0d1117] px-3 py-1 text-xs text-[#8b949e] transition hover:border-[#2dba4e] hover:text-[#e6edf3]"
                   >
                     {sample.label}
@@ -268,14 +320,13 @@ export default function HomePage() {
                 rows={4}
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                placeholder="Paste any ticket, comment, abstract, prompt, or receipt text..."
+                placeholder="Paste input text to send directly to gemini-decision-1..."
                 className="mt-3 w-full rounded-md border border-[#30363d] bg-[#0d1117] p-3 text-sm text-[#e6edf3] placeholder-[#8b949e] focus:border-[#2dba4e] focus:outline-none"
               />
 
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs text-[#8b949e]">
-                  Returns calibrated probabilities with{" "}
-                  <span className="font-mono text-[#e6edf3]">0 output tokens</span>.
+                  Real inference only — zero heuristics, zero mock fallbacks.
                 </p>
                 <button
                   onClick={() => void runDecision()}
@@ -283,7 +334,7 @@ export default function HomePage() {
                   className="inline-flex items-center gap-2 rounded-md bg-[#2dba4e] px-4 py-2 text-xs font-semibold text-[#0d1117] transition hover:bg-[#3fb950] disabled:opacity-50"
                 >
                   <Play className="h-3.5 w-3.5" />
-                  {loading ? "Scoring..." : "Run Single-Pass Decision"}
+                  {loading ? "Calling gemini-decision-1..." : "Call Live Decision API"}
                 </button>
               </div>
 
@@ -294,46 +345,30 @@ export default function HomePage() {
               )}
             </div>
 
-            {/* Results */}
             {result && (
               <div className="space-y-4">
-                {/* Verdict Banner */}
+                {/* Gate Verdict */}
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#30363d] bg-[#161b22] px-5 py-4">
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2.5">
                       <GateBadge outcome={result.outcome} />
+                      <span className="font-mono text-xs text-[#3fb950]">{result.model}</span>
                       <span className="font-mono text-xs text-[#8b949e]">
-                        {result.latencyMs} ms
+                        {result.latencyMs} ms · {result.tokens} input tokens · 0 output tokens
                       </span>
                     </div>
                     <p className="text-xs text-[#8b949e]">{result.reason}</p>
                   </div>
-                  <div className="flex items-center gap-3 text-xs">
-                    <div className="rounded-md border border-[#30363d] bg-[#0d1117] px-3 py-1.5 text-center">
-                      <div className="text-[10px] uppercase text-[#8b949e]">Min Conf</div>
-                      <div className="font-mono font-semibold text-[#e6edf3]">
-                        {pct(result.minConfidenceSeen)}
-                      </div>
-                    </div>
-                    {result.minMarginSeen !== null && (
-                      <div className="rounded-md border border-[#30363d] bg-[#0d1117] px-3 py-1.5 text-center">
-                        <div className="text-[10px] uppercase text-[#8b949e]">Min Margin</div>
-                        <div className="font-mono font-semibold text-[#e6edf3]">
-                          {pct(result.minMarginSeen)}
-                        </div>
-                      </div>
-                    )}
-                    <button
-                      onClick={handleCopyJson}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-[#30363d] bg-[#0d1117] px-3 py-2 text-xs text-[#8b949e] transition hover:text-[#e6edf3]"
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                      {copied ? "Copied" : "JSON"}
-                    </button>
-                  </div>
+                  <button
+                    onClick={handleCopyJson}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#30363d] bg-[#0d1117] px-3 py-2 text-xs text-[#8b949e] transition hover:text-[#e6edf3]"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    {copied ? "Copied Raw" : "Copy Raw"}
+                  </button>
                 </div>
 
-                {/* Answer Cards */}
+                {/* Probability Cards */}
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   {selectedPreset.questions.map((q: DecisionQuestion) => {
                     const ans = result.answers[q.id];
@@ -349,7 +384,11 @@ export default function HomePage() {
                             {q.id}
                           </span>
                           <span className="rounded border border-[#30363d] bg-[#0d1117] px-1.5 py-0.5 font-mono text-[10px] text-[#8b949e]">
-                            {ans.type}
+                            {ans.type === "yes_no"
+                              ? "noul"
+                              : ans.type === "pick_one"
+                              ? "choice"
+                              : "score"}
                           </span>
                         </div>
                         <p className="mb-3 text-xs text-[#8b949e]">{q.prompt}</p>
@@ -374,18 +413,6 @@ export default function HomePage() {
                                 style={{ width: pct(ans.probability) }}
                               />
                             </div>
-                            {ans.evidence.length > 0 && (
-                              <div className="flex flex-wrap gap-1 pt-1">
-                                {ans.evidence.map((ev) => (
-                                  <span
-                                    key={ev}
-                                    className="rounded bg-[#0d1117] px-1.5 py-0.5 font-mono text-[10px] text-[#8b949e]"
-                                  >
-                                    {ev}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
                           </div>
                         )}
 
@@ -440,74 +467,93 @@ export default function HomePage() {
                                 style={{ width: pct(ans.share) }}
                               />
                             </div>
-                            <div className="flex justify-between text-[10px] text-[#8b949e]">
-                              {Object.entries(ans.probabilities).map(([lvl, p]) => (
-                                <div key={lvl} className="text-center">
-                                  <div className="font-mono text-[#e6edf3]">{pct(p)}</div>
-                                  <div className="capitalize">{lvl}</div>
-                                </div>
-                              ))}
-                            </div>
                           </div>
                         )}
                       </div>
                     );
                   })}
                 </div>
+
+                {/* Live Inference Proof */}
+                <div className="rounded-lg border border-[#30363d] bg-[#161b22] p-4">
+                  <button
+                    onClick={() => setShowProof((v) => !v)}
+                    className="flex w-full items-center justify-between text-xs font-semibold uppercase tracking-wider text-[#8b949e]"
+                  >
+                    <span>Live Inference Proof (Endpoint + Request + Raw Google JSON)</span>
+                    {showProof ? (
+                      <ChevronUp className="h-4 w-4" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4" />
+                    )}
+                  </button>
+                  {showProof && (
+                    <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+                      <div>
+                        <div className="mb-1 font-mono text-[10px] uppercase text-[#8b949e]">
+                          POST {result.endpoint}
+                        </div>
+                        <pre className="max-h-60 overflow-auto rounded-md border border-[#30363d] bg-[#0d1117] p-3 font-mono text-[11px] text-[#e6edf3]">
+                          {JSON.stringify(result.requestPayload, null, 2)}
+                        </pre>
+                      </div>
+                      <div>
+                        <div className="mb-1 font-mono text-[10px] uppercase text-[#8b949e]">
+                          Raw Response JSON
+                        </div>
+                        <pre className="max-h-60 overflow-auto rounded-md border border-[#30363d] bg-[#0d1117] p-3 font-mono text-[11px] text-[#3fb950]">
+                          {JSON.stringify(result.rawResponse, null, 2)}
+                        </pre>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
             {/* Audit Log */}
-            <div className="rounded-lg border border-[#30363d] bg-[#161b22] p-5">
-              <div className="mb-3 flex items-center gap-2">
-                <Activity className="h-4 w-4 text-[#2dba4e]" />
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#8b949e]">
-                  Live Decision Audit Log ({auditLog.length})
-                </h3>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-[#30363d] text-[#8b949e]">
-                      <th className="py-2 pr-3 font-medium">Flow</th>
-                      <th className="py-2 pr-3 font-medium">Outcome</th>
-                      <th className="py-2 pr-3 font-medium">Min Conf</th>
-                      <th className="py-2 pr-3 font-medium">Latency</th>
-                      <th className="py-2 font-medium">Input Preview</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#30363d]/60">
-                    {auditLog.map((entry) => (
-                      <tr key={entry.id} className="text-[#e6edf3]">
-                        <td className="py-2 pr-3 font-mono text-[11px]">{entry.flowId}</td>
-                        <td className="py-2 pr-3">
-                          <span
-                            className={`font-mono text-[11px] ${
-                              entry.outcome === "AUTO_DECIDE"
-                                ? "text-[#3fb950]"
-                                : entry.outcome === "FLAG_MARGIN"
-                                ? "text-[#e3b341]"
-                                : "text-[#ff7b72]"
-                            }`}
-                          >
-                            {entry.outcome}
-                          </span>
-                        </td>
-                        <td className="py-2 pr-3 font-mono text-[11px]">
-                          {pct(entry.minConfidenceSeen)}
-                        </td>
-                        <td className="py-2 pr-3 font-mono text-[11px] text-[#8b949e]">
-                          {entry.latencyMs}ms
-                        </td>
-                        <td className="max-w-xs truncate py-2 text-[11px] text-[#8b949e]">
-                          {entry.inputPreview}
-                        </td>
+            {auditLog.length > 0 && (
+              <div className="rounded-lg border border-[#30363d] bg-[#161b22] p-5">
+                <div className="mb-3 flex items-center gap-2">
+                  <Activity className="h-4 w-4 text-[#2dba4e]" />
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#8b949e]">
+                    Live Decision Audit Log ({auditLog.length})
+                  </h3>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-[#30363d] text-[#8b949e]">
+                        <th className="py-2 pr-3 font-medium">Flow</th>
+                        <th className="py-2 pr-3 font-medium">Model</th>
+                        <th className="py-2 pr-3 font-medium">Outcome</th>
+                        <th className="py-2 pr-3 font-medium">Tokens</th>
+                        <th className="py-2 pr-3 font-medium">Latency</th>
+                        <th className="py-2 font-medium">Input Preview</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-[#30363d]/60">
+                      {auditLog.map((entry) => (
+                        <tr key={entry.id} className="text-[#e6edf3]">
+                          <td className="py-2 pr-3 font-mono text-[11px]">{entry.flowId}</td>
+                          <td className="py-2 pr-3 font-mono text-[11px] text-[#3fb950]">
+                            {entry.model}
+                          </td>
+                          <td className="py-2 pr-3 font-mono text-[11px]">{entry.outcome}</td>
+                          <td className="py-2 pr-3 font-mono text-[11px]">{entry.tokens}</td>
+                          <td className="py-2 pr-3 font-mono text-[11px] text-[#8b949e]">
+                            {entry.latencyMs}ms
+                          </td>
+                          <td className="max-w-xs truncate py-2 text-[11px] text-[#8b949e]">
+                            {entry.inputPreview}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
+            )}
           </section>
         </div>
       </main>

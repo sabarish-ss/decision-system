@@ -8,284 +8,235 @@ import {
   YesNoAnswer,
 } from "./types";
 
-const STOPWORDS = new Set([
-  "the", "a", "an", "and", "or", "is", "are", "was", "were", "be", "to", "of", "in",
-  "for", "on", "with", "at", "by", "from", "this", "that", "it", "i", "we", "you",
-  "my", "our", "your", "me", "us", "as", "if", "can", "will", "just", "have", "has",
-]);
+export const GEMINI_DECISIONS_ENDPOINT =
+  "https://generativelanguage.googleapis.com/v1beta/decisions";
+export const GEMINI_DECISION_MODEL = "gemini-decision-1";
 
-function normalize(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9%₹#\s-]/g, " ").replace(/\s+/g, " ").trim();
-}
+// Mirrors decision_kit/answers.py flexible field resolution for v1beta
+const RESULT_KEYS = ["results", "answers", "decisions"] as const;
+const NAME_KEYS = ["name", "question", "key", "id"] as const;
+const PROB_KEYS = ["noul", "probability", "p_true", "true_probability", "value"] as const;
+const PROBS_KEYS = ["probabilities", "probs", "scores", "options", "distribution"] as const;
+const CHOICE_KEYS = ["choice", "answer", "selected", "top_choice"] as const;
+const SCORE_KEYS = ["score", "expected_score", "expected_value", "value"] as const;
+const USAGE_KEYS = ["usage", "usageMetadata", "usage_metadata"] as const;
+const TOKEN_KEYS = [
+  "total_tokens",
+  "totalTokenCount",
+  "input_tokens",
+  "promptTokenCount",
+  "prompt_tokens",
+] as const;
 
-function tokenize(text: string): string[] {
-  return normalize(text)
-    .split(" ")
-    .filter((t) => t.length > 1 && !STOPWORDS.has(t));
-}
-
-function sigmoid(x: number): number {
-  return 1 / (1 + Math.exp(-x));
-}
-
-function round(n: number, d = 3): number {
+function round(n: number, d = 4): number {
   const f = 10 ** d;
   return Math.round(n * f) / f;
 }
 
-function softmax(scores: Record<string, number>, temperature = 0.85): Record<string, number> {
-  const entries = Object.entries(scores);
-  if (entries.length === 0) return {};
-  const maxVal = Math.max(...entries.map(([, v]) => v));
-  const exps = entries.map(([k, v]) => [k, Math.exp((v - maxVal) / temperature)] as const);
-  const sum = exps.reduce((acc, [, e]) => acc + e, 0) || 1;
-  const result: Record<string, number> = {};
-  for (const [k, e] of exps) {
-    result[k] = round(e / sum, 4);
+function firstKey(obj: Record<string, unknown>, keys: readonly string[]): unknown {
+  for (const k of keys) {
+    if (k in obj && obj[k] !== undefined && obj[k] !== null) return obj[k];
   }
-  return result;
+  return undefined;
 }
 
-function matchHints(normalizedText: string, tokens: Set<string>, hints: string[]): string[] {
-  const matched: string[] = [];
-  for (const rawHint of hints) {
-    const h = normalize(rawHint);
-    if (!h) continue;
-    if (h.includes(" ")) {
-      if (normalizedText.includes(h)) matched.push(rawHint.trim());
-    } else if (tokens.has(h) || normalizedText.includes(h)) {
-      matched.push(rawHint.trim());
-    }
-  }
-  return Array.from(new Set(matched));
-}
-
-function scoreYesNo(
-  text: string,
-  tokens: Set<string>,
-  q: Extract<DecisionQuestion, { type: "yes_no" }>
-): YesNoAnswer {
-  const posHints = q.positiveHints?.length
-    ? q.positiveHints
-    : tokenize(q.prompt).slice(0, 10);
-  const negHints = q.negativeHints ?? [];
-
-  const posHits = matchHints(text, tokens, posHints);
-  const negHits = matchHints(text, tokens, negHints);
-
-  // Calibrated logit: base prior slightly negative (-0.6) so matches push up smoothly
-  const logit = -0.6 + posHits.length * 1.15 - negHits.length * 0.9;
-  const probability = round(Math.min(0.985, Math.max(0.015, sigmoid(logit))), 4);
-  const value = probability >= 0.5;
-  const confidence = round(value ? probability : 1 - probability, 4);
-
-  return {
-    type: "yes_no",
-    value,
-    probability,
-    confidence,
-    evidence: [...posHits.map((h) => `+${h}`), ...negHits.map((h) => `-${h}`)],
-  };
-}
-
-function scorePickOne(
-  text: string,
-  tokens: Set<string>,
-  q: Extract<DecisionQuestion, { type: "pick_one" }>
-): ChoiceAnswer {
-  const rawScores: Record<string, number> = {};
-  const evidence: Record<string, string[]> = {};
-
-  for (const [label, desc] of Object.entries(q.options)) {
-    const hints = desc
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const labelHits = matchHints(text, tokens, [label.replace(/_/g, " ")]);
-    const descHits = matchHints(text, tokens, hints);
-    const uniqueHits = Array.from(new Set([...labelHits, ...descHits]));
-    evidence[label] = uniqueHits;
-    rawScores[label] = uniqueHits.length * 1.25 + (labelHits.length > 0 ? 0.35 : 0);
-  }
-
-  const probabilities = softmax(rawScores, 0.9);
-  const sorted = Object.entries(probabilities).sort((a, b) => b[1] - a[1]);
-  const [topLabel, topProb] = sorted[0] ?? ["unknown", 0];
-  const [runnerUp, runnerProb] = sorted[1] ?? ["none", 0];
-  const margin = round(Math.max(0, topProb - runnerProb), 4);
-
-  return {
-    type: "pick_one",
-    value: topLabel,
-    confidence: round(topProb, 4),
-    probabilities,
-    runnerUp,
-    margin,
-    evidence,
-  };
-}
-
-const NEGATIVE_WORDS = new Set([
-  "crash", "crashes", "bug", "error", "broken", "urgent", "twice", "annoyed", "upset",
-  "furious", "angry", "stupid", "idiot", "worthless", "hate", "toxic", "abuse", "cancel",
-  "canceling", "switching", "locked", "outage", "502", "missing", "forgot", "alcohol",
-  "cocktails", "champagne", "fraud", "scam", "slow", "worst", "fail", "failed", "bad",
-]);
-
-const INTENSE_WORDS = new Set([
-  "urgent", "furious", "idiot", "worthless", "outage", "immediately", "right away",
-  "every time", "canceling", "guaranteed", "severe", "shut up", "emergency", "!",
-]);
-
-const POSITIVE_WORDS = new Set([
-  "thanks", "thank", "love", "great", "amazing", "helpful", "saved", "fast",
-  "clean", "attached", "invoice", "compliant", "calm", "recommend", "benchmark",
-]);
-
-function scoreRate(
-  text: string,
-  tokens: Set<string>,
-  q: Extract<DecisionQuestion, { type: "rate" }>
-): ScoreAnswer {
-  const levels = q.levels.length >= 2 ? q.levels : ["low", "medium", "high"];
-  const top = levels.length - 1;
-  const promptLower = q.prompt.toLowerCase();
-  const isPositiveScale = promptLower.includes("sentiment") || promptLower.includes("priority");
-
-  let negCount = 0;
-  let posCount = 0;
-  let intenseCount = 0;
-  const evidence: string[] = [];
-
-  for (const w of tokens) {
-    if (NEGATIVE_WORDS.has(w)) {
-      negCount += 1;
-      evidence.push(w);
-    }
-    if (POSITIVE_WORDS.has(w)) {
-      posCount += 1;
-      evidence.push(w);
-    }
-    if (INTENSE_WORDS.has(w)) {
-      intenseCount += 1;
-    }
-  }
-  const exclamations = (text.match(/!/g) || []).length;
-  intenseCount += Math.min(2, exclamations);
-
-  // Target center index (0..top)
-  let target = isPositiveScale
-    ? top * 0.55 + posCount * 0.55 - negCount * 0.65
-    : 0.4 + negCount * 0.55 + intenseCount * 0.45 - posCount * 0.35;
-  target = Math.max(0, Math.min(top, target));
-
-  const levelScores: Record<string, number> = {};
-  for (let i = 0; i < levels.length; i++) {
-    levelScores[levels[i]] = -Math.pow(i - target, 2) * 1.15;
-  }
-
-  const probabilities = softmax(levelScores, 0.75);
-  let expected = 0;
-  levels.forEach((lvl, i) => {
-    expected += i * (probabilities[lvl] ?? 0);
-  });
-  const value = round(expected, 2);
-  const nearestLevel = Math.min(top, Math.max(0, Math.round(value)));
-
-  return {
-    type: "rate",
-    value,
-    level: nearestLevel,
-    label: levels[nearestLevel],
-    top,
-    share: round(top > 0 ? value / top : 0, 3),
-    probabilities,
-    evidence: Array.from(new Set(evidence)).slice(0, 8),
-  };
-}
-
-export function runLocalDecisionEngine(inputText: string, questions: DecisionQuestion[]): Record<string, DecisionAnswer> {
-  const norm = normalize(inputText);
-  const tokens = new Set(tokenize(inputText));
-  const answers: Record<string, DecisionAnswer> = {};
-
+export function buildApiQuestions(questions: DecisionQuestion[]): Record<string, Record<string, unknown>> {
+  const out: Record<string, Record<string, unknown>> = {};
   for (const q of questions) {
     if (q.type === "yes_no") {
-      answers[q.id] = scoreYesNo(norm, tokens, q);
+      out[q.id] = {
+        type: "noul",
+        instructions: `Decide yes or no: ${q.prompt}`,
+        criteria: {
+          true_description: q.prompt,
+          false_description: `Not: ${q.prompt}`,
+        },
+      };
     } else if (q.type === "pick_one") {
-      answers[q.id] = scorePickOne(norm, tokens, q);
+      out[q.id] = {
+        type: "choice",
+        instructions: q.prompt || "Pick the single best matching option.",
+        criteria: q.options,
+      };
     } else {
-      answers[q.id] = scoreRate(inputText.toLowerCase(), tokens, q);
+      out[q.id] = {
+        type: "score",
+        instructions: q.prompt || "Rate on the given ordered scale.",
+        criteria: q.levels,
+      };
     }
   }
-  return answers;
+  return out;
 }
 
-export async function tryOpenSourceHuggingFace(
-  inputText: string,
-  questions: DecisionQuestion[]
-): Promise<Record<string, DecisionAnswer> | null> {
-  const token = process.env.HF_TOKEN;
-  if (!token) return null;
+function readTokens(raw: Record<string, unknown>): number {
+  const usage = firstKey(raw, USAGE_KEYS);
+  if (usage && typeof usage === "object") {
+    const val = firstKey(usage as Record<string, unknown>, TOKEN_KEYS);
+    if (typeof val === "number") return val;
+  }
+  const top = firstKey(raw, TOKEN_KEYS);
+  return typeof top === "number" ? top : 0;
+}
 
-  try {
-    const answers: Record<string, DecisionAnswer> = {};
-    for (const q of questions) {
-      if (q.type === "pick_one") {
-        const labels = Object.keys(q.options);
-        const res = await fetch(
-          "https://api-inference.huggingface.co/models/facebook/bart-large-mnli",
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${token}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              inputs: inputText,
-              parameters: { candidate_labels: labels },
-            }),
-            signal: AbortSignal.timeout(4500),
-          }
-        );
-        if (!res.ok) return null;
-        const data = (await res.json()) as { labels?: string[]; scores?: number[] };
-        if (!data.labels || !data.scores) return null;
-
-        const probs: Record<string, number> = {};
-        data.labels.forEach((lbl, i) => {
-          probs[lbl] = round(data.scores![i], 4);
-        });
-        const topLabel = data.labels[0] ?? "unknown";
-        const topProb = data.scores[0] ?? 0;
-        const runnerUp = data.labels[1] ?? "none";
-        const runnerProb = data.scores[1] ?? 0;
-
-        answers[q.id] = {
-          type: "pick_one",
-          value: topLabel,
-          confidence: round(topProb, 4),
-          probabilities: probs,
-          runnerUp,
-          margin: round(Math.max(0, topProb - runnerProb), 4),
-          evidence: {},
-        };
-      } else {
-        const fallback = runLocalDecisionEngine(inputText, [q]);
-        answers[q.id] = fallback[q.id];
+function parseDistribution(val: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!val) return out;
+  if (Array.isArray(val)) {
+    for (const item of val) {
+      if (item && typeof item === "object") {
+        const rec = item as Record<string, unknown>;
+        const k = String(rec.option ?? rec.name ?? rec.label ?? rec.level ?? rec.key ?? "");
+        const p = Number(rec.probability ?? rec.p ?? rec.score ?? rec.value ?? 0);
+        if (k && Number.isFinite(p)) out[k] = round(p);
       }
     }
-    return answers;
-  } catch {
-    return null;
+  } else if (typeof val === "object") {
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      const p = Number(v);
+      if (Number.isFinite(p)) out[k] = round(p);
+    }
   }
+  return out;
+}
+
+export function parseGeminiDecisionResponse(
+  raw: Record<string, unknown>,
+  questions: DecisionQuestion[]
+): { answers: Record<string, DecisionAnswer>; tokens: number } {
+  const qMap = new Map(questions.map((q) => [q.id, q]));
+  const rawResults = firstKey(raw, RESULT_KEYS);
+  const byName: Record<string, Record<string, unknown>> = {};
+
+  if (Array.isArray(rawResults)) {
+    for (const item of rawResults) {
+      if (item && typeof item === "object") {
+        const rec = item as Record<string, unknown>;
+        const name = firstKey(rec, NAME_KEYS);
+        if (typeof name === "string") byName[name] = rec;
+      }
+    }
+  } else if (rawResults && typeof rawResults === "object") {
+    for (const [k, v] of Object.entries(rawResults as Record<string, unknown>)) {
+      if (v && typeof v === "object") byName[k] = v as Record<string, unknown>;
+    }
+  }
+
+  const answers: Record<string, DecisionAnswer> = {};
+  for (const [id, q] of qMap.entries()) {
+    const rec = byName[id] ?? {};
+    if (q.type === "yes_no") {
+      const pRaw = Number(firstKey(rec, PROB_KEYS) ?? 0.5);
+      const probability = round(Math.min(0.99, Math.max(0.01, Number.isFinite(pRaw) ? pRaw : 0.5)));
+      const value = probability >= 0.5;
+      answers[id] = {
+        type: "yes_no",
+        value,
+        probability,
+        confidence: round(value ? probability : 1 - probability),
+      } satisfies YesNoAnswer;
+    } else if (q.type === "pick_one") {
+      const probs = parseDistribution(firstKey(rec, PROBS_KEYS));
+      const sorted = Object.entries(probs).sort((a, b) => b[1] - a[1]);
+      const chosenRaw = firstKey(rec, CHOICE_KEYS);
+      const value =
+        typeof chosenRaw === "string" && chosenRaw
+          ? chosenRaw
+          : sorted[0]?.[0] ?? Object.keys(q.options)[0] ?? "unknown";
+      const confidence = round(probs[value] ?? sorted[0]?.[1] ?? 0);
+      const runnerUp = sorted.find(([k]) => k !== value)?.[0] ?? "none";
+      const runnerProb = runnerUp !== "none" ? probs[runnerUp] ?? 0 : 0;
+      answers[id] = {
+        type: "pick_one",
+        value,
+        confidence,
+        probabilities: probs,
+        runnerUp,
+        margin: round(Math.max(0, confidence - runnerProb)),
+      } satisfies ChoiceAnswer;
+    } else {
+      const top = Math.max(1, q.levels.length - 1);
+      const probs = parseDistribution(firstKey(rec, PROBS_KEYS));
+      const sRaw = Number(firstKey(rec, SCORE_KEYS));
+      let value = Number.isFinite(sRaw) ? sRaw : 0;
+      if (!Number.isFinite(sRaw) && Object.keys(probs).length > 0) {
+        value = Object.entries(probs).reduce((acc, [k, p]) => {
+          const idx = Number(k);
+          return acc + (Number.isFinite(idx) ? idx * p : 0);
+        }, 0);
+      }
+      value = round(Math.min(top, Math.max(0, value)), 2);
+      const level = Math.min(top, Math.max(0, Math.round(value)));
+      answers[id] = {
+        type: "rate",
+        value,
+        level,
+        label: q.levels[level] ?? String(level),
+        top,
+        share: round(value / top, 3),
+        probabilities: probs,
+      } satisfies ScoreAnswer;
+    }
+  }
+
+  return { answers, tokens: readTokens(raw) };
+}
+
+export async function callGeminiDecisionApi(params: {
+  apiKey: string;
+  inputText: string;
+  questions: DecisionQuestion[];
+}): Promise<{
+  answers: Record<string, DecisionAnswer>;
+  tokens: number;
+  requestPayload: Record<string, unknown>;
+  rawResponse: Record<string, unknown>;
+}> {
+  const requestPayload: Record<string, unknown> = {
+    model: GEMINI_DECISION_MODEL,
+    input: params.inputText,
+    questions: buildApiQuestions(params.questions),
+  };
+
+  const res = await fetch(GEMINI_DECISIONS_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": params.apiKey,
+    },
+    body: JSON.stringify(requestPayload),
+    signal: AbortSignal.timeout(45_000),
+  });
+
+  const text = await res.text();
+  let parsed: Record<string, unknown> = {};
+  try {
+    parsed = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    parsed = { raw: text };
+  }
+
+  if (!res.ok) {
+    const errObj = parsed.error as { message?: string } | undefined;
+    const msg = errObj?.message ?? text.slice(0, 300);
+    throw new Error(`gemini-decision-1 HTTP ${res.status}: ${msg}`);
+  }
+
+  const { answers, tokens } = parseGeminiDecisionResponse(parsed, params.questions);
+  return { answers, tokens, requestPayload, rawResponse: parsed };
 }
 
 export function evaluateGate(
   answers: Record<string, DecisionAnswer>,
   minConfidence: number,
   minMargin: number
-): { outcome: GateStatus; reason: string; needsHuman: boolean; minConfidenceSeen: number; minMarginSeen: number | null } {
+): {
+  outcome: GateStatus;
+  reason: string;
+  needsHuman: boolean;
+  minConfidenceSeen: number;
+  minMarginSeen: number | null;
+} {
   const confs: number[] = [];
   const margins: number[] = [];
 
@@ -306,8 +257,8 @@ export function evaluateGate(
       outcome: "HUMAN_REVIEW",
       reason: `Lowest confidence (${(minConf * 100).toFixed(1)}%) fell below gate (${(minConfidence * 100).toFixed(0)}%).`,
       needsHuman: true,
-      minConfidenceSeen: round(minConf, 4),
-      minMarginSeen: minMarg !== null ? round(minMarg, 4) : null,
+      minConfidenceSeen: round(minConf),
+      minMarginSeen: minMarg !== null ? round(minMarg) : null,
     };
   }
 
@@ -316,8 +267,8 @@ export function evaluateGate(
       outcome: "FLAG_MARGIN",
       reason: `Top choice margin (${(minMarg * 100).toFixed(1)}%) is below threshold (${(minMargin * 100).toFixed(0)}%) — model is torn.`,
       needsHuman: true,
-      minConfidenceSeen: round(minConf, 4),
-      minMarginSeen: round(minMarg, 4),
+      minConfidenceSeen: round(minConf),
+      minMarginSeen: round(minMarg),
     };
   }
 
@@ -325,8 +276,8 @@ export function evaluateGate(
     outcome: "AUTO_DECIDE",
     reason: "All answers cleared confidence and margin gates.",
     needsHuman: false,
-    minConfidenceSeen: round(minConf, 4),
-    minMarginSeen: minMarg !== null ? round(minMarg, 4) : null,
+    minConfidenceSeen: round(minConf),
+    minMarginSeen: minMarg !== null ? round(minMarg) : null,
   };
 }
 
