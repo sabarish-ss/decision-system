@@ -61,6 +61,7 @@ export interface DecisionRequest {
   gateConfig?: {
     minConfidence: number;
     minMargin: number;
+    alarmLine?: number;
   };
 }
 

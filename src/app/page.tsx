@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { USE_CASE_PRESETS } from "@/lib/presets";
-import { buildApiQuestions } from "@/lib/scoring-engine";
-import type { DecisionAuditEntry, DecisionQuestion, GateStatus, UseCasePreset } from "@/lib/types";
+import { buildApiQuestions, evaluateGate } from "@/lib/scoring-engine";
+import type { DecisionAuditEntry, DecisionQuestion, UseCasePreset } from "@/lib/types";
 import { ChevronDown, ChevronUp, Copy } from "lucide-react";
 
 type TabId = "workbench" | "benchmark";
@@ -20,52 +20,6 @@ interface HealthState {
 
 function pct(n: number): string {
   return `${Math.round(n * 100)}%`;
-}
-
-function computeGateClient(
-  entry: DecisionAuditEntry,
-  confLine: number,
-  alarmLine: number,
-  marginLine: number
-): { outcome: GateStatus; reason: string; triggeredBy: string } {
-  // 1. Alarm check (lopsided low line for costly misses on yes_no questions)
-  for (const [id, ans] of Object.entries(entry.answers)) {
-    if (ans.type === "yes_no" && ans.probability >= alarmLine) {
-      return {
-        outcome: "HUMAN_REVIEW",
-        reason: `Alarm fired on "${id}": P(yes) = ${(ans.probability * 100).toFixed(1)}% ≥ alarm line (${(alarmLine * 100).toFixed(0)}%).`,
-        triggeredBy: id,
-      };
-    }
-  }
-
-  // 2. Weakest-link confidence check
-  for (const [id, ans] of Object.entries(entry.answers)) {
-    if ((ans.type === "yes_no" || ans.type === "pick_one") && ans.confidence < confLine) {
-      return {
-        outcome: "HUMAN_REVIEW",
-        reason: `Weakest confidence on "${id}": ${(ans.confidence * 100).toFixed(1)}% < confidence line (${(confLine * 100).toFixed(0)}%).`,
-        triggeredBy: id,
-      };
-    }
-  }
-
-  // 3. Choice margin check (model torn between #1 and #2)
-  for (const [id, ans] of Object.entries(entry.answers)) {
-    if (ans.type === "pick_one" && ans.margin < marginLine) {
-      return {
-        outcome: "FLAG_MARGIN",
-        reason: `Tight margin on "${id}": ${(ans.margin * 100).toFixed(1)}% between "${ans.value}" and "${ans.runnerUp}" (< ${(marginLine * 100).toFixed(0)}%).`,
-        triggeredBy: id,
-      };
-    }
-  }
-
-  return {
-    outcome: "AUTO_DECIDE",
-    reason: "Cleared alarm, confidence, and margin lines.",
-    triggeredBy: "all",
-  };
 }
 
 const BENCHMARK_ROWS = [
@@ -137,7 +91,7 @@ export default function HomePage() {
           flowId: selectedPreset.id,
           inputText,
           questions: selectedPreset.questions,
-          gateConfig: { minConfidence: confLine, minMargin: marginLine },
+          gateConfig: { minConfidence: confLine, minMargin: marginLine, alarmLine },
         }),
       });
       const data = await res.json();
@@ -172,7 +126,7 @@ export default function HomePage() {
   }
 
   const liveGate = useMemo(
-    () => (result ? computeGateClient(result, confLine, alarmLine, marginLine) : null),
+    () => (result ? evaluateGate(result.answers, confLine, marginLine, alarmLine) : null),
     [result, confLine, alarmLine, marginLine]
   );
 
@@ -180,6 +134,23 @@ export default function HomePage() {
     () => buildApiQuestions(selectedPreset.questions),
     [selectedPreset]
   );
+
+  const curlSnippet = useMemo(() => {
+    const payload = JSON.stringify(
+      { model: "gemini-decision-1", input: inputText, questions: schemaPreview },
+      null,
+      2
+    );
+    return `curl -X POST https://generativelanguage.googleapis.com/v1beta/decisions \\\n  -H "Content-Type: application/json" \\\n  -H "x-goog-api-key: $GEMINI_API_KEY" \\\n  -d '${payload.replace(/'/g, "'\\''")}'`;
+  }, [inputText, schemaPreview]);
+
+  const [copiedCurl, setCopiedCurl] = useState<boolean>(false);
+
+  function handleCopyCurl() {
+    void navigator.clipboard.writeText(curlSnippet);
+    setCopiedCurl(true);
+    setTimeout(() => setCopiedCurl(false), 1500);
+  }
 
   const readyToCall = Boolean(health?.serverKeyConfigured) || Boolean(apiKey.trim());
   const verdictColor =
@@ -486,16 +457,27 @@ export default function HomePage() {
                     )}
                   </button>
                   {showSchema && (
-                    <pre className="mt-3 max-h-60 overflow-auto rounded border border-[#232327] bg-[#111113] p-3 font-mono text-[11px] leading-relaxed text-[#8b8b93]">
-                      {JSON.stringify(
-                        {
-                          model: "gemini-decision-1",
-                          questions: schemaPreview,
-                        },
-                        null,
-                        2
-                      )}
-                    </pre>
+                    <div className="mt-3 space-y-2">
+                      <div className="flex justify-end">
+                        <button
+                          onClick={handleCopyCurl}
+                          className="flex items-center gap-1 text-[11px] text-[#8b8b93] transition hover:text-[#ededef]"
+                        >
+                          <Copy className="h-3 w-3" />
+                          {copiedCurl ? "Copied cURL" : "Copy cURL"}
+                        </button>
+                      </div>
+                      <pre className="max-h-60 overflow-auto rounded border border-[#232327] bg-[#111113] p-3 font-mono text-[11px] leading-relaxed text-[#8b8b93]">
+                        {JSON.stringify(
+                          {
+                            model: "gemini-decision-1",
+                            questions: schemaPreview,
+                          },
+                          null,
+                          2
+                        )}
+                      </pre>
+                    </div>
                   )}
                 </div>
               </div>
