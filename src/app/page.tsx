@@ -278,7 +278,43 @@ export default function HomePage() {
       <main className="mx-auto max-w-6xl px-5 py-8">
         {/* TAB 1: WORKBENCH */}
         {tab === "workbench" && (
-          <div className="panel-enter grid grid-cols-1 gap-10 lg:grid-cols-12">
+          <div className="panel-enter space-y-6">
+            {/* Integrated Live Traversal Strip */}
+            <div className="relative overflow-hidden rounded border border-[#232327] bg-[#111113] px-4 py-3">
+              {loading && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 overflow-hidden bg-[#1a1a1e]">
+                  <div className="flow-pulse h-full w-1/4 bg-[#34d399]" />
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-3 text-[11px] sm:grid-cols-5">
+                {[
+                  { label: "01 Input", val: `${inputText.length} chars` },
+                  { label: "02 Transport", val: loading ? "sending..." : result ? "POST /api/decide" : "idle" },
+                  { label: "03 Model", val: result ? `${result.tokens} in · 0 out` : "gemini-decision-1" },
+                  { label: "04 Gate", val: liveGate ? `≥${pct(minConfidence)} / ≥${pct(minMargin)}` : "ready" },
+                  { label: "05 Outcome", val: loading ? "scoring..." : liveGate ? liveGate.outcome : "awaiting run", tone: true },
+                ].map((node) => (
+                  <div key={node.label} className="min-w-0">
+                    <div className="font-mono text-[10px] text-[#52525b]">{node.label}</div>
+                    <div
+                      className={`tabular mt-0.5 truncate font-mono ${
+                        node.tone && liveGate
+                          ? liveGate.outcome === "AUTO_DECIDE"
+                            ? "text-[#34d399]"
+                            : liveGate.outcome === "FLAG_MARGIN"
+                            ? "text-[#fbbf24]"
+                            : "text-[#f87171]"
+                          : "text-[#ededef]"
+                      }`}
+                    >
+                      {node.val}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
             {/* Left Rail */}
             <div className="space-y-8 lg:col-span-5">
               <div className="space-y-2">
@@ -554,6 +590,7 @@ export default function HomePage() {
                   )}
                 </div>
               )}
+            </div>
             </div>
           </div>
         )}
